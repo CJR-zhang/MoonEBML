@@ -1,0 +1,16 @@
+import {
+  "CJR-zhang/moonebml" @ebml,
+  "moonbitlang/core/string",
+  "moonbitlang/core/debug",
+}
+
+supported_targets = "js"
+
+options(
+  link: {
+    "js": {
+      "exports": ["inspect_file", "replace_title"],
+      "format": "esm",
+    },
+  },
+)
