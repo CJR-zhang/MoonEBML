@@ -16,14 +16,14 @@ pub(all) enum ElementBody {
 pub(all) struct ElementDraft {
   id : Bytes
   body : ElementBody
-  size_width : Int
+  size_width : Int32
 }
 
 ///|
 pub fn ElementDraft::leaf(
   id : Bytes,
   payload : Bytes,
-  size_width~ : Int = 0,
+  size_width~ : Int32 = 0,
 ) -> ElementDraft {
   { id, body: Leaf(payload), size_width, }
 }
@@ -34,16 +34,16 @@ pub fn ElementDraft::master(
   children : Array[ElementDraft],
   unknown_size~ : Bool = false,
   checksum~ : Bool = false,
-  size_width~ : Int = 0,
+  size_width~ : Int32 = 0,
 ) -> ElementDraft {
   { id, body: Children({ children, unknown_size, checksum, }), size_width, }
 }
 
 ///|
 pub(all) struct WriteLimits {
-  max_bytes : Int
-  max_depth : Int
-  max_elements : Int
+  max_bytes : Int32
+  max_depth : Int32
+  max_elements : Int32
 }
 
 ///|
@@ -53,7 +53,9 @@ pub fn WriteLimits::default() -> WriteLimits {
 
 ///|
 fn WriteLimits::validate(self : WriteLimits) -> Unit raise EbmlError {
-  guard self.max_bytes >= 0 && self.max_depth >= 1 && self.max_depth <= 256 &&
+  guard self.max_bytes >= 0 &&
+    self.max_depth >= 1 &&
+    self.max_depth <= 256 &&
     self.max_elements >= 0 else {
     raise Limit(0UL, "invalid element write limits")
   }
@@ -70,17 +72,21 @@ priv struct PreparedElement {
   id : Bytes
   size : Bytes
   body : PreparedBody
-  length : Int
+  length : Int32
 }
 
 ///|
 priv struct PrepareState {
   limits : WriteLimits
-  mut remaining : Int
+  mut remaining : Int32
 }
 
 ///|
-fn checked_write_length(left : Int, right : Int, limit : Int) -> Int raise EbmlError {
+fn checked_write_length(
+  left : Int32,
+  right : Int32,
+  limit : Int32,
+) -> Int32 raise EbmlError {
   guard left <= limit && right <= limit - left else {
     raise Limit(0UL, "encoded element exceeds the write byte limit")
   }
@@ -99,7 +105,7 @@ fn PrepareState::spend(self : PrepareState) -> Unit raise EbmlError {
 fn PrepareState::prepare(
   self : PrepareState,
   input : ElementDraft,
-  depth : Int,
+  depth : Int32,
 ) -> PreparedElement raise EbmlError {
   guard depth <= self.limits.max_depth else {
     raise Limit(0UL, "element write depth exceeded")
@@ -130,13 +136,21 @@ fn PrepareState::prepare(
       }
       for child in master.children {
         let child = self.prepare(child, depth + 1)
-        length = checked_write_length(length, child.length, self.limits.max_bytes)
+        length = checked_write_length(
+          length,
+          child.length,
+          self.limits.max_bytes,
+        )
         children.push(child)
       }
       (Items(children, master.checksum), length, master.unknown_size)
     }
   }
-  let value = if unknown_size { Unknown } else { Known(data_length.to_uint64()) }
+  let value = if unknown_size {
+    Unknown
+  } else {
+    Known(data_length.to_uint64())
+  }
   let size = encode_size(value, width=input.size_width)
   let length = checked_write_length(
     input.id.length() + size.length(),
@@ -147,7 +161,7 @@ fn PrepareState::prepare(
 }
 
 ///|
-fn place_bytes(out : FixedArray[Byte], at : Int, data : Bytes) -> Int {
+fn place_bytes(out : FixedArray[Byte], at : Int32, data : Bytes) -> Int32 {
   for i in 0..<data.length() {
     out[at + i] = data[i]
   }
@@ -155,7 +169,11 @@ fn place_bytes(out : FixedArray[Byte], at : Int, data : Bytes) -> Int {
 }
 
 ///|
-fn emit_element(out : FixedArray[Byte], at : Int, element : PreparedElement) -> Int {
+fn emit_element(
+  out : FixedArray[Byte],
+  at : Int32,
+  element : PreparedElement,
+) -> Int32 {
   let start = place_bytes(out, place_bytes(out, at, element.id), element.size)
   match element.body {
     Data(bytes) => place_bytes(out, start, bytes)

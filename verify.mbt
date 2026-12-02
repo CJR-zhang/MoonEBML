@@ -1,8 +1,8 @@
 ///|
 pub(all) struct VerifyOptions {
-  checksum_block_bytes : Int
+  checksum_block_bytes : Int32
   max_checksum_bytes : UInt64
-  max_scalar_bytes : Int
+  max_scalar_bytes : Int32
   max_total_scalar_bytes : UInt64
   check_checksums : Bool
   check_values : Bool
@@ -22,11 +22,11 @@ pub fn VerifyOptions::default() -> VerifyOptions {
 
 ///|
 pub(all) struct VerifyReport {
-  documents : Int
-  elements : Int
-  checked_checksums : Int
+  documents : Int32
+  elements : Int32
+  checked_checksums : Int32
   checksum_bytes : UInt64
-  checked_values : Int
+  checked_values : Int32
   scalar_bytes : UInt64
 } derive(Eq, Debug)
 
@@ -34,9 +34,9 @@ pub(all) struct VerifyReport {
 priv struct Verification {
   source : Source
   options : VerifyOptions
-  mut crc_count : Int
+  mut crc_count : Int32
   mut crc_bytes : UInt64
-  mut scalar_count : Int
+  mut scalar_count : Int32
   mut scalar_bytes : UInt64
 }
 
@@ -99,9 +99,15 @@ fn Verification::scalar(
   let length = entry.end - entry.element.payload_offset
   if length > self.options.max_scalar_bytes.to_uint64() ||
     length > self.options.max_total_scalar_bytes - self.scalar_bytes {
-    raise Limit(entry.element.payload_offset, "typed scalar exceeds verification budget")
+    raise Limit(
+      entry.element.payload_offset,
+      "typed scalar exceeds verification budget",
+    )
   }
-  let raw = self.source.read_exact(entry.element.payload_offset, length.to_int())
+  let raw = self.source.read_exact(
+    entry.element.payload_offset,
+    length.to_int(),
+  )
   let value = decode_payload(rule.kind, rule.effective_payload(raw)) catch {
     error => raise at_wire_offset(error, entry.element.payload_offset)
   }
@@ -141,7 +147,8 @@ pub fn Index::verify(
       checks.checksum(entry.element, entry.end, crc)
     }
     let schema = self.documents[entry.document].schema
-    if options.check_values && entry.rule is Some(rule) &&
+    if options.check_values &&
+      entry.rule is Some(rule) &&
       rule.kind != ElementKind::Master &&
       (rule.kind != ElementKind::Binary || schema.has_value_constraint(rule.id)) {
       checks.scalar(entry, rule, schema)

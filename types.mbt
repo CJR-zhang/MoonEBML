@@ -1,7 +1,7 @@
 ///|
 pub(all) suberror EbmlError {
   Invalid(UInt64, String)
-  Truncated(UInt64, Int)
+  Truncated(UInt64, Int32)
   Limit(UInt64, String)
   Unsupported(UInt64, String)
 } derive(Debug)

@@ -8,9 +8,6 @@ supported_targets = "js"
 
 options(
   link: {
-    "js": {
-      "exports": ["inspect_file", "replace_title"],
-      "format": "esm",
-    },
+    "js": { "exports": [ "inspect_file", "replace_title" ], "format": "esm" },
   },
 )

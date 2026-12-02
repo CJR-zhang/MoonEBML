@@ -8,8 +8,8 @@ pub(all) struct EditScope {
 
 ///|
 pub(all) struct EditOptions {
-  max_size_width : Int
-  max_region_bytes : Int
+  max_size_width : Int32
+  max_region_bytes : Int32
 }
 
 ///|
@@ -47,14 +47,20 @@ pub fn EditPlan::replacement(self : EditPlan) -> Bytes {
 }
 
 ///|
-fn EditPlan::verify_extent(self : EditPlan, source : Source) -> Unit raise EbmlError {
+fn EditPlan::verify_extent(
+  self : EditPlan,
+  source : Source,
+) -> Unit raise EbmlError {
   guard source.length() == self.source_length else {
     raise Invalid(self.position, "edit plan source length changed")
   }
 }
 
 ///|
-pub fn EditPlan::verify_before(self : EditPlan, source : Source) -> Unit raise EbmlError {
+pub fn EditPlan::verify_before(
+  self : EditPlan,
+  source : Source,
+) -> Unit raise EbmlError {
   self.verify_extent(source)
   for pair in self.guards {
     let (at, expected) = pair
@@ -62,13 +68,17 @@ pub fn EditPlan::verify_before(self : EditPlan, source : Source) -> Unit raise E
       raise Invalid(at, "enclosing Master changed after edit planning")
     }
   }
-  guard source.read_exact(self.position, self.original.length()) == self.original else {
+  guard source.read_exact(self.position, self.original.length()) ==
+    self.original else {
     raise Invalid(self.position, "edit region changed after planning")
   }
 }
 
 ///|
-pub fn EditPlan::verify_after(self : EditPlan, source : Source) -> Unit raise EbmlError {
+pub fn EditPlan::verify_after(
+  self : EditPlan,
+  source : Source,
+) -> Unit raise EbmlError {
   self.verify_extent(source)
   guard source.read_exact(self.position, self.updated.length()) == self.updated else {
     raise Invalid(self.position, "edited bytes did not match the plan")
@@ -95,14 +105,25 @@ fn checked_edit_end(
   source : Source,
   header : ElementHeader,
   bound : UInt64,
-  max_size_width : Int,
+  max_size_width : Int32,
 ) -> UInt64 raise EbmlError {
-  let actual = source.element_at(header.offset, bound~, max_id=max_vint_width, max_size=max_size_width)
+  let actual = source.element_at(
+    header.offset,
+    bound~,
+    max_id=max_vint_width,
+    max_size=max_size_width,
+  )
   guard actual == header else {
-    raise Invalid(header.offset, "indexed element header does not match the source")
+    raise Invalid(
+      header.offset,
+      "indexed element header does not match the source",
+    )
   }
   guard actual.end_offset() is Some(end) else {
-    raise Unsupported(header.offset, "in-place edits require a known-size leaf or Void")
+    raise Unsupported(
+      header.offset,
+      "in-place edits require a known-size leaf or Void",
+    )
   }
   end
 }
@@ -118,19 +139,30 @@ fn edit_boundary(
   let mut previous_start : UInt64? = None
   let guards = []
   for ancestor in ancestors {
-    guard ancestor.payload_start < ancestor.payload_end && ancestor.payload_start <= target.offset &&
-      target.offset < ancestor.payload_end && ancestor.payload_end <= bound &&
+    guard ancestor.payload_start < ancestor.payload_end &&
+      ancestor.payload_start <= target.offset &&
+      target.offset < ancestor.payload_end &&
+      ancestor.payload_end <= bound &&
       !(previous_start is Some(start) && ancestor.payload_start <= start) else {
-      raise Invalid(target.offset, "edit scope does not enclose the indexed leaf")
+      raise Invalid(
+        target.offset,
+        "edit scope does not enclose the indexed leaf",
+      )
     }
     // The validated walk is authoritative for CRC presence. Reading the first
     // ordered child again catches changes to the RFC-defined CRC location.
     let first = source.read_exact(ancestor.payload_start, 1)[0]
-    if ((first == b'\xbf') != ancestor.has_crc32) {
-      raise Invalid(ancestor.payload_start, "enclosing CRC position differs from index")
+    if (first == b'\xbf') != ancestor.has_crc32 {
+      raise Invalid(
+        ancestor.payload_start,
+        "enclosing CRC position differs from index",
+      )
     }
     if ancestor.has_crc32 && !allow_checksum {
-      raise Unsupported(target.offset, "in-place edit would require rewriting an enclosing CRC-32")
+      raise Unsupported(
+        target.offset,
+        "in-place edit would require rewriting an enclosing CRC-32",
+      )
     }
     guards.push((ancestor.payload_start, first))
     previous_start = Some(ancestor.payload_start)
@@ -141,11 +173,11 @@ fn edit_boundary(
 
 ///|
 fn width_for_edit(
-  length : Int,
-  available : Int,
-  shortest : Int,
-  max_width : Int,
-) -> Int? {
+  length : Int32,
+  available : Int32,
+  shortest : Int32,
+  max_width : Int32,
+) -> Int32? {
   if length > available {
     return None
   }
@@ -160,7 +192,10 @@ fn width_for_edit(
 }
 
 ///|
-fn void_piece(remaining : Int, max_width : Int) -> (Int, Bytes) raise EbmlError {
+fn void_piece(
+  remaining : Int32,
+  max_width : Int32,
+) -> (Int32, Bytes) raise EbmlError {
   let mut total = remaining
   if max_width < 5 {
     let ceiling = (1 << (7 * max_width)) - 1 + max_width
@@ -185,9 +220,9 @@ fn void_piece(remaining : Int, max_width : Int) -> (Int, Bytes) raise EbmlError 
 fn edited_bytes(
   target : ElementHeader,
   payload : Bytes,
-  width : Int,
-  region : Int,
-  max_width : Int,
+  width : Int32,
+  region : Int32,
+  max_width : Int32,
 ) -> Bytes raise EbmlError {
   let size = encode_size(Known(payload.length().to_uint64()), width~)
   let bytes = FixedArray::make(region, b'\x00')
@@ -217,11 +252,15 @@ fn build_leaf_edit(
   options : EditOptions,
   allow_checksum : Bool,
 ) -> EditPlan raise EbmlError {
-  guard options.max_region_bytes > 0 && options.max_size_width > 0 &&
+  guard options.max_region_bytes > 0 &&
+    options.max_size_width > 0 &&
     options.max_size_width <= max_vint_width else {
     raise Limit(target.offset, "invalid in-place edit limits")
   }
-  guard kind != Master && target.id != crc_id && target.id != void_id && target.id != ebml_id else {
+  guard kind != Master &&
+    target.id != crc_id &&
+    target.id != void_id &&
+    target.id != ebml_id else {
     raise Unsupported(target.offset, "in-place edit requires a non-global leaf")
   }
   validate_payload(kind, replacement) catch {
@@ -231,7 +270,10 @@ fn build_leaf_edit(
   let mut end = checked_edit_end(source, target, bound, options.max_size_width)
   let shortest = encode_size(Known(replacement.length().to_uint64())).length()
   guard shortest <= options.max_size_width else {
-    raise Limit(target.offset, "replacement length exceeds the data size width limit")
+    raise Limit(
+      target.offset,
+      "replacement length exceeds the data size width limit",
+    )
   }
   let framing = target.id_width + shortest
   guard framing <= options.max_region_bytes &&
@@ -239,32 +281,49 @@ fn build_leaf_edit(
     raise Limit(target.offset, "replacement exceeds the edit byte limit")
   }
   let required = framing + replacement.length()
-  let mut selected : Int? = None
+  let mut selected : Int32? = None
   for i in 0..<=following_voids.length() {
     let extent = end - target.offset
     guard extent <= options.max_region_bytes.to_uint64() else {
       raise Limit(target.offset, "edit region exceeds the edit byte limit")
     }
-    selected = width_for_edit(required, extent.to_int(), shortest, options.max_size_width)
+    selected = width_for_edit(
+      required,
+      extent.to_int(),
+      shortest,
+      options.max_size_width,
+    )
     if selected is Some(_) {
       break
     }
     if i < following_voids.length() {
       let next = following_voids[i]
       guard next.id == void_id && next.offset == end else {
-        raise Invalid(next.offset, "edit reserve must be contiguous following Void siblings")
+        raise Invalid(
+          next.offset,
+          "edit reserve must be contiguous following Void siblings",
+        )
       }
       end = checked_edit_end(source, next, bound, options.max_size_width)
     }
   }
   guard selected is Some(width) else {
-    raise Limit(target.offset, "replacement does not fit the leaf and following Void reserve")
+    raise Limit(
+      target.offset,
+      "replacement does not fit the leaf and following Void reserve",
+    )
   }
   let length = (end - target.offset).to_int()
   {
     position: target.offset,
     original: source.read_exact(target.offset, length),
-    updated: edited_bytes(target, replacement, width, length, options.max_size_width),
+    updated: edited_bytes(
+      target,
+      replacement,
+      width,
+      length,
+      options.max_size_width,
+    ),
     source_length: source.length(),
     guards,
   }
@@ -280,5 +339,7 @@ pub fn plan_leaf_edit(
   replacement : Bytes,
   options~ : EditOptions = EditOptions::default(),
 ) -> EditPlan raise EbmlError {
-  build_leaf_edit(source, target, kind, following_voids, ancestors, replacement, options, false)
+  build_leaf_edit(
+    source, target, kind, following_voids, ancestors, replacement, options, false,
+  )
 }

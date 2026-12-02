@@ -4,5 +4,6 @@ import {
   "moonbitlang/core/string",
 }
 
-
-import { "moonbitlang/core/debug" } for "wbtest"
+import {
+  "moonbitlang/core/debug",
+} for "wbtest"

@@ -1,0 +1,399 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "CJR-zhang/moonebml"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn crc32(BytesView) -> UInt32
+
+pub fn crc32_source(Source, UInt64, UInt64, block_bytes? : Int32) -> UInt32 raise EbmlError
+
+pub let crc_id : Bytes
+
+pub fn decode_ascii(Bytes) -> String raise EbmlError
+
+pub fn decode_crc32(BytesView, offset? : UInt64) -> UInt32 raise EbmlError
+
+pub fn decode_date(Bytes) -> Int64 raise EbmlError
+
+pub fn decode_float(Bytes) -> Double raise EbmlError
+
+pub fn decode_id(Bytes, offset? : Int32, max_width? : Int32) -> (Bytes, Int32) raise EbmlError
+
+pub fn decode_payload(ElementKind, Bytes) -> PayloadValue raise EbmlError
+
+pub fn decode_signed(Bytes) -> Int64 raise EbmlError
+
+pub fn decode_size(Bytes, offset? : Int32, max_width? : Int32) -> (Size, Int32) raise EbmlError
+
+pub fn decode_unsigned(Bytes) -> UInt64 raise EbmlError
+
+pub fn decode_utf8(Bytes) -> String raise EbmlError
+
+pub let ebml_id : Bytes
+
+pub fn encode_ascii(String, pad_to? : Int32) -> Bytes raise EbmlError
+
+pub fn encode_crc32(UInt32) -> Bytes
+
+pub fn encode_date(Int64, width? : Int32) -> Bytes raise EbmlError
+
+pub fn encode_document(DocumentDraft, Profile, Array[ElementDraft], limits? : WriteLimits) -> Bytes raise EbmlError
+
+pub fn encode_element(ElementDraft, limits? : WriteLimits) -> Bytes raise EbmlError
+
+pub fn encode_elements(ArrayView[ElementDraft], limits? : WriteLimits) -> Bytes raise EbmlError
+
+pub fn encode_float(Double, width? : Int32) -> Bytes raise EbmlError
+
+pub fn encode_payload(PayloadValue) -> Bytes raise EbmlError
+
+pub fn encode_signed(Int64, width? : Int32) -> Bytes raise EbmlError
+
+pub fn encode_size(Size, width? : Int32) -> Bytes raise EbmlError
+
+pub fn encode_unsigned(UInt64, width? : Int32) -> Bytes raise EbmlError
+
+pub fn encode_utf8(String, pad_to? : Int32) -> Bytes raise EbmlError
+
+pub fn id(UInt32) -> Bytes
+
+pub fn matroska_structure() -> Schema raise EbmlError
+
+pub let max_vint_width : Int32
+
+pub fn media_profiles() -> Array[Profile] raise EbmlError
+
+pub fn plan_document(DocumentDraft, Profile, Array[StreamDraft], limits? : StreamLimits) -> StreamPlan raise EbmlError
+
+pub fn plan_leaf_edit(Source, ElementHeader, ElementKind, ArrayView[ElementHeader], ArrayView[EditScope], Bytes, options? : EditOptions) -> EditPlan raise EbmlError
+
+pub fn plan_stream(Array[StreamDraft], limits? : StreamLimits) -> StreamPlan raise EbmlError
+
+pub fn validate_payload(ElementKind, Bytes) -> Unit raise EbmlError
+
+pub let void_id : Bytes
+
+// Errors
+pub(all) suberror EbmlError {
+  Invalid(UInt64, String)
+  Truncated(UInt64, Int32)
+  Limit(UInt64, String)
+  Unsupported(UInt64, String)
+} derive(@debug.Debug)
+
+// Types and methods
+pub struct CheckedEdit {
+  // private fields
+}
+pub fn CheckedEdit::apply(Self, Source, (Array[SpanWrite]) -> Unit raise EbmlError) -> Unit raise EbmlError
+pub fn CheckedEdit::verify_after(Self, Source) -> Unit raise EbmlError
+pub fn CheckedEdit::verify_before(Self, Source) -> Unit raise EbmlError
+pub fn CheckedEdit::writes(Self) -> Array[SpanWrite]
+
+pub(all) struct Constraint {
+  length : ((UInt64) -> Bool)?
+  value : ((PayloadValue) -> Bool)?
+}
+
+pub struct Crc32 {
+  // private fields
+}
+pub fn Crc32::new() -> Self
+pub fn Crc32::update(Self, BytesView) -> Self
+pub fn Crc32::value(Self) -> UInt32
+
+pub(all) struct Document {
+  header : DocumentHeader
+  end : UInt64
+  roots : Array[Int32]
+  schema : Schema
+}
+
+pub(all) struct DocumentDraft {
+  doc_type : String
+  doc_version : UInt64
+  doc_read_version : UInt64
+  max_id_width : Int32
+  max_size_width : Int32
+  extensions : Array[Extension]
+  checksum : Bool
+}
+pub fn DocumentDraft::envelope(Self) -> ElementDraft raise EbmlError
+pub fn DocumentDraft::new(String, doc_version? : UInt64, doc_read_version? : UInt64) -> Self
+
+pub(all) struct DocumentHeader {
+  element : ElementHeader
+  ebml_version : UInt64
+  ebml_read_version : UInt64
+  doc_type : String
+  doc_version : UInt64
+  doc_read_version : UInt64
+  max_id_width : Int32
+  max_size_width : Int32
+  extensions : Array[Extension]
+} derive(Eq, @debug.Debug)
+
+pub(all) struct EditOptions {
+  max_size_width : Int32
+  max_region_bytes : Int32
+}
+pub fn EditOptions::default() -> Self
+
+pub struct EditPlan {
+  // private fields
+}
+pub fn EditPlan::apply(Self, Source, (UInt64, Bytes) -> Unit raise EbmlError) -> Unit raise EbmlError
+pub fn EditPlan::end_offset(Self) -> UInt64
+pub fn EditPlan::expected(Self) -> Bytes
+pub fn EditPlan::offset(Self) -> UInt64
+pub fn EditPlan::replacement(Self) -> Bytes
+pub fn EditPlan::verify_after(Self, Source) -> Unit raise EbmlError
+pub fn EditPlan::verify_before(Self, Source) -> Unit raise EbmlError
+
+pub(all) struct EditScope {
+  payload_start : UInt64
+  payload_end : UInt64
+  has_crc32 : Bool
+}
+
+pub(all) enum ElementBody {
+  Leaf(Bytes)
+  Children(MasterDraft)
+}
+
+pub(all) struct ElementDraft {
+  id : Bytes
+  body : ElementBody
+  size_width : Int32
+}
+pub fn ElementDraft::leaf(Bytes, Bytes, size_width? : Int32) -> Self
+pub fn ElementDraft::master(Bytes, Array[Self], unknown_size? : Bool, checksum? : Bool, size_width? : Int32) -> Self
+
+pub(all) struct ElementHeader {
+  id : Bytes
+  offset : UInt64
+  payload_offset : UInt64
+  size : Size
+  id_width : Int32
+  size_width : Int32
+} derive(Eq, @debug.Debug)
+pub fn ElementHeader::end_offset(Self) -> UInt64?
+pub fn ElementHeader::read_payload(Self, Source, max_bytes? : Int32) -> Bytes raise EbmlError
+
+pub(all) enum ElementKind {
+  Master
+  Unsigned
+  Signed
+  Floating
+  Ascii
+  Utf8
+  Date
+  Binary
+} derive(Eq, @debug.Debug)
+
+pub(all) struct Entry {
+  element : ElementHeader
+  end : UInt64
+  rule : Rule?
+  parent : Int32?
+  document : Int32
+  checksum : ElementHeader?
+} derive(@debug.Debug)
+
+pub(all) struct Extension {
+  name : String
+  version : UInt64
+} derive(Eq, @debug.Debug)
+
+pub(all) struct GlobalRule {
+  rule : Rule
+  anchor : Bytes?
+  min_depth : Int32
+  max_depth : Int32?
+} derive(Eq, @debug.Debug)
+pub fn GlobalRule::at_path(Self, Array[Bytes]) -> Bool
+
+pub struct Index {
+  // private fields
+}
+pub fn Index::ancestors(Self, Int32) -> Array[Int32]
+pub fn Index::at_offset(Self, Int32, UInt64) -> Int32?
+pub fn Index::borrow_leaf(Self, Int32) -> StreamDraft raise EbmlError
+pub fn Index::build(Source, Array[Profile], options? : ScanOptions) -> Self raise EbmlError
+pub fn Index::children(Self, Int32) -> Array[Int32]
+pub fn Index::document(Self, Int32) -> Document?
+pub fn Index::document_count(Self) -> Int32
+pub fn Index::element_count(Self) -> Int32
+pub fn Index::entry(Self, Int32) -> Entry?
+pub fn Index::find_path(Self, Int32, ArrayView[Bytes]) -> Array[Int32]
+pub fn Index::plan_checked_edit(Self, Int32, Bytes, max_region_bytes? : Int32, max_checksum_bytes? : UInt64, block_bytes? : Int32) -> CheckedEdit raise EbmlError
+pub fn Index::plan_edit(Self, Int32, Bytes, max_region_bytes? : Int32) -> EditPlan raise EbmlError
+pub fn Index::read_child(Self, Int32, Rule, max_bytes? : Int32) -> PayloadValue? raise EbmlError
+pub fn Index::read_payload(Self, Int32, max_bytes? : Int32) -> Bytes raise EbmlError
+pub fn Index::read_value(Self, Int32, max_bytes? : Int32) -> PayloadValue raise EbmlError
+pub fn Index::verify(Self, options? : VerifyOptions) -> VerifyReport raise EbmlError
+pub fn Index::visit_payload(Self, Int32, (UInt64, Bytes) -> Unit raise EbmlError, block_bytes? : Int32) -> Unit raise EbmlError
+
+pub(all) struct MasterDraft {
+  children : Array[ElementDraft]
+  unknown_size : Bool
+  checksum : Bool
+}
+
+pub(all) enum PayloadValue {
+  UnsignedValue(UInt64)
+  SignedValue(Int64)
+  FloatValue(Double)
+  AsciiValue(String)
+  Utf8Value(String)
+  DateValue(Int64)
+  BinaryValue(Bytes)
+} derive(@debug.Debug)
+
+pub(all) struct Profile {
+  doc_type : String
+  read_version : UInt64
+  schema : Schema
+}
+
+pub(all) struct Rule {
+  id : Bytes
+  name : String
+  parent : Bytes?
+  kind : ElementKind
+  min_occurs : Int32
+  max_occurs : Int32?
+  unknown_size : Bool
+  recursive : Bool
+  since : UInt32
+  until : UInt32?
+  default_payload : Bytes?
+} derive(Eq, @debug.Debug)
+pub fn Rule::allows_count(Self, Int32) -> Bool
+pub fn Rule::at_parent(Self, Bytes?) -> Bool
+pub fn Rule::at_version(Self, UInt32) -> Bool
+pub fn Rule::effective_payload(Self, Bytes) -> Bytes
+pub fn Rule::new(Bytes, String, Bytes?, ElementKind) -> Self
+
+pub(all) enum ScanEvent {
+  DocumentStart(DocumentHeader)
+  Open(ElementHeader, Rule)
+  Leaf(ElementHeader, Rule?)
+  Close(ElementHeader, UInt64, ElementHeader?)
+  DocumentEnd(UInt64)
+}
+
+pub(all) struct ScanOptions {
+  max_depth : Int32
+  max_elements : Int32
+  max_header_bytes : Int32
+  max_field_width : Int32
+  reject_unknown : Bool
+  check_occurrences : Bool
+} derive(Eq, @debug.Debug)
+pub fn ScanOptions::default() -> Self
+
+pub struct Schema {
+  root : Rule
+  by_id : Map[Bytes, Rule]
+  by_parent : Map[Bytes, Array[Rule]]
+  rule_list : Array[Rule]
+  globals : Map[Bytes, GlobalRule]
+  global_list : Array[GlobalRule]
+  constraints : Map[Bytes, Constraint]
+}
+pub fn Schema::children(Self, Bytes?) -> Array[Rule]
+pub fn Schema::global_at(Self, Bytes, Array[Bytes]) -> Rule?
+pub fn Schema::global_children(Self, Array[Bytes]) -> Array[Rule]
+pub fn Schema::global_declaration(Self, Bytes) -> GlobalRule?
+pub fn Schema::lookup(Self, Bytes) -> Rule?
+pub fn Schema::new(Array[Rule]) -> Self raise EbmlError
+pub fn Schema::root(Self) -> Rule
+pub fn Schema::rules(Self) -> Array[Rule]
+pub fn Schema::with_constraints(Self, Array[(Bytes, Constraint)]) -> Self raise EbmlError
+pub fn Schema::with_globals(Array[Rule], Array[GlobalRule]) -> Self raise EbmlError
+
+pub(all) enum Size {
+  Known(UInt64)
+  Unknown
+} derive(Eq, @debug.Debug)
+
+pub struct Source {
+  length : UInt64
+  // private fields
+}
+pub fn Source::document_header(Self, offset? : UInt64, max_header_bytes? : Int32, max_width? : Int32) -> DocumentHeader raise EbmlError
+pub fn Source::element_at(Self, UInt64, bound? : UInt64, max_id? : Int32, max_size? : Int32) -> ElementHeader raise EbmlError
+pub fn Source::from_bytes(Bytes) -> Self
+pub fn Source::length(Self) -> UInt64
+pub fn Source::new(UInt64, (UInt64, Int32) -> Bytes raise EbmlError) -> Self
+pub fn Source::read_exact(Self, UInt64, Int32) -> Bytes raise EbmlError
+
+pub(all) struct SpanWrite {
+  offset : UInt64
+  expected : Bytes
+  replacement : Bytes
+}
+
+pub struct StreamDraft {
+  // private fields
+}
+pub fn StreamDraft::bytes(Bytes, Bytes, size_width? : Int32) -> Self
+pub fn StreamDraft::master(Bytes, Array[Self], unknown_size? : Bool, checksum? : Bool, size_width? : Int32) -> Self
+pub fn StreamDraft::range(Bytes, Source, UInt64, UInt64, size_width? : Int32) -> Self
+
+pub(all) struct StreamLimits {
+  max_depth : Int32
+  max_elements : Int32
+  max_output : UInt64
+  max_checksum_bytes : UInt64
+  block_bytes : Int32
+}
+pub fn StreamLimits::default() -> Self
+
+pub struct StreamPlan {
+  // private fields
+}
+pub fn StreamPlan::emit(Self, (UInt64, Bytes) -> Unit raise EbmlError) -> Unit raise EbmlError
+pub fn StreamPlan::length(Self) -> UInt64
+pub fn StreamPlan::view(Self) -> Source
+
+pub(all) struct VerifyOptions {
+  checksum_block_bytes : Int32
+  max_checksum_bytes : UInt64
+  max_scalar_bytes : Int32
+  max_total_scalar_bytes : UInt64
+  check_checksums : Bool
+  check_values : Bool
+} derive(Eq, @debug.Debug)
+pub fn VerifyOptions::default() -> Self
+
+pub(all) struct VerifyReport {
+  documents : Int32
+  elements : Int32
+  checked_checksums : Int32
+  checksum_bytes : UInt64
+  checked_values : Int32
+  scalar_bytes : UInt64
+} derive(Eq, @debug.Debug)
+
+pub struct Walker {
+  // private fields
+}
+pub fn Walker::new(Source, Array[Profile], options? : ScanOptions) -> Self raise EbmlError
+pub fn Walker::next(Self) -> ScanEvent? raise EbmlError
+pub fn Walker::position(Self) -> UInt64
+
+pub(all) struct WriteLimits {
+  max_bytes : Int32
+  max_depth : Int32
+  max_elements : Int32
+}
+pub fn WriteLimits::default() -> Self
+
+// Type aliases
+
+// Traits

@@ -8,7 +8,7 @@ fn observations() -> @ebml.Profile raise @ebml.EbmlError {
     read_version: 1UL,
     schema: @ebml.Schema::new([
       @ebml.Rule::new(root, "Observation", None, Master),
-      { ..@ebml.Rule::new(label, "Label", Some(root), Utf8), min_occurs: 1 },
+      { ..@ebml.Rule::new(label, "Label", Some(root), Utf8), min_occurs: 1, },
       @ebml.Rule::new(attachment, "Capture", Some(root), Binary),
     ]),
   }
@@ -42,9 +42,14 @@ fn sample() -> Unit raise @ebml.EbmlError {
   println("document bytes: \{source.length()}")
   println("capture starts at: \{capture_range.element.payload_offset}")
   println("capture bytes fetched while indexing: \{read_bytes}")
-  let label_plan = index.plan_checked_edit(label_element, @ebml.encode_utf8("bench capture 2026"))
+  let label_plan = index.plan_checked_edit(
+    label_element,
+    @ebml.encode_utf8("bench capture 2026"),
+  )
   let span = label_plan.writes()[0]
-  println("checked title edit span: \{span.offset} + \{span.replacement.length()}")
+  println(
+    "checked title edit span: \{span.offset} + \{span.replacement.length()}",
+  )
   let last = source.read_exact(capture_range.end - 1UL, 1)
   println("tail byte: \{last[0].to_int()}")
   println("capture bytes fetched after tail lookup: \{read_bytes}")

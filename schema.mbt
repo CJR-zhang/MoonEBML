@@ -6,23 +6,32 @@ pub(all) struct Rule {
   name : String
   parent : Bytes?
   kind : ElementKind
-  min_occurs : Int
-  max_occurs : Int?
+  min_occurs : Int32
+  max_occurs : Int32?
   unknown_size : Bool
   recursive : Bool
-  since : UInt
-  until : UInt?
+  since : UInt32
+  until : UInt32?
   default_payload : Bytes?
 } derive(Eq, Debug)
 
 ///|
-pub fn Rule::new(id : Bytes, name : String, parent : Bytes?, kind : ElementKind) -> Rule {
+pub fn Rule::new(
+  id : Bytes,
+  name : String,
+  parent : Bytes?,
+  kind : ElementKind,
+) -> Rule {
   {
     id,
     name,
     parent,
     kind,
-    min_occurs: if parent is None { 1 } else { 0 },
+    min_occurs: if parent is None {
+      1
+    } else {
+      0
+    },
     max_occurs: Some(1),
     unknown_size: false,
     recursive: false,
@@ -38,7 +47,7 @@ pub fn Rule::at_parent(self : Rule, parent : Bytes?) -> Bool {
 }
 
 ///|
-pub fn Rule::at_version(self : Rule, version : UInt) -> Bool {
+pub fn Rule::at_version(self : Rule, version : UInt32) -> Bool {
   if version < self.since {
     return false
   }
@@ -50,7 +59,7 @@ pub fn Rule::at_version(self : Rule, version : UInt) -> Bool {
 
 ///|
 /// A mandatory scalar with a default can be omitted once per parent.
-pub fn Rule::allows_count(self : Rule, physical_count : Int) -> Bool {
+pub fn Rule::allows_count(self : Rule, physical_count : Int32) -> Bool {
   if physical_count < 0 {
     return false
   }
@@ -58,7 +67,11 @@ pub fn Rule::allows_count(self : Rule, physical_count : Int) -> Bool {
     return false
   }
   physical_count >= self.min_occurs ||
-  (self.min_occurs == 1 && physical_count == 0 && self.default_payload is Some(_))
+  (
+    self.min_occurs == 1 &&
+    physical_count == 0 &&
+    self.default_payload is Some(_)
+  )
 }
 
 ///|
@@ -76,12 +89,12 @@ pub fn Rule::effective_payload(self : Rule, physical : Bytes) -> Bytes {
 pub(all) struct GlobalRule {
   rule : Rule
   anchor : Bytes?
-  min_depth : Int
-  max_depth : Int?
+  min_depth : Int32
+  max_depth : Int32?
 } derive(Eq, Debug)
 
 ///|
-fn GlobalRule::matches_depth(self : GlobalRule, depth : Int) -> Bool {
+fn GlobalRule::matches_depth(self : GlobalRule, depth : Int32) -> Bool {
   if depth < self.min_depth {
     return false
   }
@@ -131,8 +144,9 @@ fn schema_error(rule : Rule, problem : String) -> EbmlError {
 }
 
 ///|
-fn ascii_letter_or_digit(unit : Int) -> Bool {
-  (unit >= 0x30 && unit <= 0x39) || (unit >= 0x41 && unit <= 0x5a) ||
+fn ascii_letter_or_digit(unit : Int32) -> Bool {
+  (unit >= 0x30 && unit <= 0x39) ||
+  (unit >= 0x41 && unit <= 0x5a) ||
   (unit >= 0x61 && unit <= 0x7a)
 }
 
@@ -150,25 +164,33 @@ fn check_rule(rule : Rule) -> Unit raise EbmlError {
   }
   for i = 0; i < rule.name.length(); i = i + 1 {
     let unit = rule.name[i].to_int()
-    if !ascii_letter_or_digit(unit) && (i == 0 || (unit != 0x2d && unit != 0x2e)) {
+    if !ascii_letter_or_digit(unit) &&
+      (i == 0 || (unit != 0x2d && unit != 0x2e)) {
       raise schema_error(rule, "invalid element name")
     }
   }
-  if rule.min_occurs < 0 || (rule.max_occurs is Some(maximum) && maximum < rule.min_occurs) {
+  if rule.min_occurs < 0 ||
+    (rule.max_occurs is Some(maximum) && maximum < rule.min_occurs) {
     raise schema_error(rule, "invalid occurrence bounds")
   }
   if rule.until is Some(until) && until < rule.since {
     raise schema_error(rule, "invalid document version interval")
   }
   if rule.kind != Master && (rule.unknown_size || rule.recursive) {
-    raise schema_error(rule, "only masters may allow unknown size or recursive placement")
+    raise schema_error(
+      rule, "only masters may allow unknown size or recursive placement",
+    )
   }
   if rule.unknown_size && rule.recursive {
-    raise schema_error(rule, "unknown size and recursive placement cannot be combined")
+    raise schema_error(
+      rule, "unknown size and recursive placement cannot be combined",
+    )
   }
   if rule.default_payload is Some(default_payload) {
     if rule.kind == Master || rule.min_occurs > 1 {
-      raise schema_error(rule, "default is incompatible with the kind or occurrence bounds")
+      raise schema_error(
+        rule, "default is incompatible with the kind or occurrence bounds",
+      )
     }
     validate_payload(rule.kind, default_payload)
   }
@@ -179,7 +201,9 @@ fn check_global(declaration : GlobalRule) -> Unit raise EbmlError {
   let rule = declaration.rule
   check_rule(rule)
   if rule.parent is Some(_) || rule.unknown_size || rule.recursive {
-    raise schema_error(rule, "a scoped global must be a finite, non-recursive declaration with no fixed parent")
+    raise schema_error(
+      rule, "a scoped global must be a finite, non-recursive declaration with no fixed parent",
+    )
   }
   if declaration.min_depth < 0 ||
     (declaration.max_depth is Some(maximum) && maximum < declaration.min_depth) {
@@ -196,7 +220,10 @@ pub fn Schema::new(rules : Array[Rule]) -> Schema raise EbmlError {
 
 ///|
 /// Compile ordinary placement rules and additional scoped global declarations.
-pub fn Schema::with_globals(rules : Array[Rule], globals : Array[GlobalRule]) -> Schema raise EbmlError {
+pub fn Schema::with_globals(
+  rules : Array[Rule],
+  globals : Array[GlobalRule],
+) -> Schema raise EbmlError {
   let by_id : Map[Bytes, Rule] = Map([])
   let by_parent : Map[Bytes, Array[Rule]] = Map([])
   let global_index : Map[Bytes, GlobalRule] = Map([])
@@ -229,7 +256,10 @@ pub fn Schema::with_globals(rules : Array[Rule], globals : Array[GlobalRule]) ->
     if declaration.anchor is Some(anchor) {
       match by_id.get(anchor) {
         Some(owner) if owner.kind == Master => ()
-        _ => raise schema_error(rule, "global anchor must identify an ordinary master")
+        _ =>
+          raise schema_error(
+            rule, "global anchor must identify an ordinary master",
+          )
       }
     }
     global_index[rule.id] = declaration
@@ -312,34 +342,45 @@ pub fn Schema::global_declaration(self : Schema, id : Bytes) -> GlobalRule? {
 }
 
 ///|
-pub fn Schema::global_at(self : Schema, id : Bytes, ancestors : Array[Bytes]) -> Rule? {
-  guard self.globals.get(id) is Some(declaration) && declaration.at_path(ancestors) else {
+pub fn Schema::global_at(
+  self : Schema,
+  id : Bytes,
+  ancestors : Array[Bytes],
+) -> Rule? {
+  guard self.globals.get(id) is Some(declaration) &&
+    declaration.at_path(ancestors) else {
     return None
   }
   Some(declaration.rule)
 }
 
 ///|
-pub fn Schema::global_children(self : Schema, ancestors : Array[Bytes]) -> Array[Rule] {
+pub fn Schema::global_children(
+  self : Schema,
+  ancestors : Array[Bytes],
+) -> Array[Rule] {
   self.global_list.filter_map(declaration => {
-    if declaration.at_path(ancestors) { Some(declaration.rule) } else { None }
+    if declaration.at_path(ancestors) {
+      Some(declaration.rule)
+    } else {
+      None
+    }
   })
 }
 
 ///|
 pub fn Schema::children(self : Schema, parent : Bytes?) -> Array[Rule] {
-  guard parent is Some(id) else {
-    return [self.root]
-  }
+  guard parent is Some(id) else { return [self.root] }
   let out = match self.by_parent.get(id) {
     Some(children) => children.copy()
     None => []
   }
   if self.by_id.get(id) is Some(rule) && rule.recursive {
-    out.push({ ..rule, min_occurs: 0 })
+    out.push({ ..rule, min_occurs: 0, })
   }
   out
 }
+
 ///|
 pub fn Schema::with_constraints(
   self : Schema,
@@ -349,10 +390,11 @@ pub fn Schema::with_constraints(
   for (code, constraint) in definitions {
     let rule = match self.lookup(code) {
       Some(rule) => rule
-      None => match self.global_declaration(code) {
-        Some(global) => global.rule
-        None => raise Invalid(0UL, "constraint for an undeclared element")
-      }
+      None =>
+        match self.global_declaration(code) {
+          Some(global) => global.rule
+          None => raise Invalid(0UL, "constraint for an undeclared element")
+        }
     }
     if constraints.contains(code) {
       raise Invalid(0UL, "duplicate constraint for {rule.name}")
@@ -361,13 +403,16 @@ pub fn Schema::with_constraints(
       if rule.kind == Master {
         raise Invalid(0UL, "master elements cannot have scalar predicates")
       }
-      if rule.default_payload is Some(data) && !predicate(decode_payload(rule.kind, data)) {
-        raise Invalid(0UL, "default does not satisfy value constraints for {rule.name}")
+      if rule.default_payload is Some(data) &&
+        !predicate(decode_payload(rule.kind, data)) {
+        raise Invalid(
+          0UL, "default does not satisfy value constraints for {rule.name}",
+        )
       }
     }
     constraints[code] = constraint
   }
-  { ..self, constraints }
+  { ..self, constraints, }
 }
 
 ///|
@@ -378,8 +423,11 @@ fn Schema::check_length(
   offset : UInt64,
 ) -> Unit raise EbmlError {
   if self.constraints.get(code) is Some(constraint) &&
-    constraint.length is Some(predicate) && !predicate(length) {
-    raise Invalid(offset, "element does not satisfy its schema length constraint")
+    constraint.length is Some(predicate) &&
+    !predicate(length) {
+    raise Invalid(
+      offset, "element does not satisfy its schema length constraint",
+    )
   }
 }
 
@@ -391,8 +439,11 @@ fn Schema::check_value(
   offset : UInt64,
 ) -> Unit raise EbmlError {
   if self.constraints.get(code) is Some(constraint) &&
-    constraint.value is Some(predicate) && !predicate(value) {
-    raise Invalid(offset, "element does not satisfy its schema value constraint")
+    constraint.value is Some(predicate) &&
+    !predicate(value) {
+    raise Invalid(
+      offset, "element does not satisfy its schema value constraint",
+    )
   }
 }
 

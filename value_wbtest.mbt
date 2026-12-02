@@ -15,8 +15,14 @@ test "typed integers handle their shortest encodings, sign extension and explici
   assert_eq(encode_signed(-2L, width=8), b"\xff\xff\xff\xff\xff\xff\xff\xfe")
   assert_eq(decode_signed(b"\xff\x7f"), -129L)
   assert_eq(decode_signed(b"\x00\x80"), 128L)
-  assert_eq(decode_signed(b"\x80\x00\x00\x00\x00\x00\x00\x00"), 0x8000000000000000UL.reinterpret_as_int64())
-  assert_eq(decode_unsigned(b"\xff\xff\xff\xff\xff\xff\xff\xff"), 0xffffffffffffffffUL)
+  assert_eq(
+    decode_signed(b"\x80\x00\x00\x00\x00\x00\x00\x00"),
+    0x8000000000000000UL.reinterpret_as_int64(),
+  )
+  assert_eq(
+    decode_unsigned(b"\xff\xff\xff\xff\xff\xff\xff\xff"),
+    0xffffffffffffffffUL,
+  )
 }
 
 ///|
@@ -84,7 +90,10 @@ test "string values use printable ASCII, valid UTF-8 and first-NUL termination" 
   assert_eq(decode_utf8(b"\xe6\xb1\x89\x00\xff"), "汉")
   assert_eq(decode_utf8(b"\xef\xbb\xbfX"), "\u{feff}X")
   assert_eq(encode_ascii("AB", pad_to=4), b"AB\x00\x00")
-  assert_eq(encode_utf8("汉🙂", pad_to=9), b"\xe6\xb1\x89\xf0\x9f\x99\x82\x00\x00")
+  assert_eq(
+    encode_utf8("汉🙂", pad_to=9),
+    b"\xe6\xb1\x89\xf0\x9f\x99\x82\x00\x00",
+  )
   assert_eq(encode_utf8("\u{feff}X"), b"\xef\xbb\xbfX")
   try {
     ignore(decode_ascii(b"a\x7f"))
@@ -93,10 +102,11 @@ test "string values use printable ASCII, valid UTF-8 and first-NUL termination" 
     Invalid(1UL, _) => ()
     error => raise error
   }
-  for malformed in [b"X\xc0\x80", b"X\xed\xa0\x80", b"X\xf0\x9f\x99", b"X\xe2\x00"] {
-    try {
-      ignore(decode_utf8(malformed))
-    } catch {
+  for
+    malformed in [
+      b"X\xc0\x80", b"X\xed\xa0\x80", b"X\xf0\x9f\x99", b"X\xe2\x00",
+    ] {
+    ignore(decode_utf8(malformed)) catch {
       Invalid(1UL, _) => continue
       error => raise error
     }
@@ -121,7 +131,10 @@ test "generic payload codecs support binary and keep masters in the tree API" {
   assert_eq(encode_payload(BinaryValue(binary)), binary)
   assert_eq(encode_payload(UnsignedValue(256UL)), b"\x01\x00")
   assert_eq(encode_payload(SignedValue(-128L)), b"\x80")
-  assert_eq(encode_payload(FloatValue(1.0)), b"\x3f\xf0\x00\x00\x00\x00\x00\x00")
+  assert_eq(
+    encode_payload(FloatValue(1.0)),
+    b"\x3f\xf0\x00\x00\x00\x00\x00\x00",
+  )
   assert_eq(encode_payload(AsciiValue("test")), b"test")
   assert_eq(encode_payload(Utf8Value("汉")), b"\xe6\xb1\x89")
   assert_eq(encode_payload(DateValue(1L)), b"\x00\x00\x00\x00\x00\x00\x00\x01")

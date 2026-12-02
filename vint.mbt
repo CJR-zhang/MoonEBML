@@ -1,19 +1,19 @@
 ///|
 /// Maximum VINT width accepted by the bounded in-memory codec.
-pub let max_vint_width : Int = 256
+pub let max_vint_width : Int32 = 256
 
 ///|
 priv struct VintMarker {
-  width : Int
-  octet : Int
-  mask : Int
+  width : Int32
+  octet : Int32
+  mask : Int32
 }
 
 ///|
 fn vint_marker(
   data : Bytes,
-  offset : Int,
-  max_width : Int,
+  offset : Int32,
+  max_width : Int32,
 ) -> VintMarker raise EbmlError {
   let length = data.length()
   guard offset >= 0 && offset <= length else {
@@ -35,21 +35,23 @@ fn vint_marker(
         bit += 1
       }
       let width = index * 8 + bit + 1
-      guard width <= max_width else { raise Limit(at, "VINT exceeds its width budget") }
+      guard width <= max_width else {
+        raise Limit(at, "VINT exceeds its width budget")
+      }
       guard width <= length - offset else { raise Truncated(at, width) }
-      return { width, octet: index, mask }
+      return { width, octet: index, mask, }
     }
   }
   raise Limit(at, "VINT marker is outside its width budget")
 }
 
 ///|
-fn marker_value(data : Bytes, offset : Int, marker : VintMarker) -> Int {
+fn marker_value(data : Bytes, offset : Int32, marker : VintMarker) -> Int32 {
   data[offset + marker.octet].to_int() & (marker.mask - 1)
 }
 
 ///|
-fn all_one_data(data : Bytes, offset : Int, marker : VintMarker) -> Bool {
+fn all_one_data(data : Bytes, offset : Int32, marker : VintMarker) -> Bool {
   if marker_value(data, offset, marker) != marker.mask - 1 {
     return false
   }
@@ -62,7 +64,7 @@ fn all_one_data(data : Bytes, offset : Int, marker : VintMarker) -> Bool {
 }
 
 ///|
-fn id_is_shortest(data : Bytes, offset : Int, marker : VintMarker) -> Bool {
+fn id_is_shortest(data : Bytes, offset : Int32, marker : VintMarker) -> Bool {
   if marker.width == 1 {
     return true
   }
@@ -93,7 +95,7 @@ fn id_is_shortest(data : Bytes, offset : Int, marker : VintMarker) -> Bool {
 ///|
 /// Spell a familiar numeric EBML ID in big-endian order. Validate a raw
 /// spelling with decode_id when it originates outside the schema.
-pub fn id(raw : UInt) -> Bytes {
+pub fn id(raw : UInt32) -> Bytes {
   let mut width = 1
   let mut remaining = raw
   while remaining > 0xffU {
@@ -108,9 +110,9 @@ pub fn id(raw : UInt) -> Bytes {
 /// The single-octet ID 0x80 is permitted by RFC 9559 section 4.2.
 pub fn decode_id(
   data : Bytes,
-  offset? : Int = 0,
-  max_width? : Int = 4,
-) -> (Bytes, Int) raise EbmlError {
+  offset~ : Int32 = 0,
+  max_width~ : Int32 = 4,
+) -> (Bytes, Int32) raise EbmlError {
   let marker = vint_marker(data, offset, max_width)
   let at = offset.to_uint64()
   guard !all_one_data(data, offset, marker) else {
@@ -127,9 +129,9 @@ pub fn decode_id(
 /// original widths. Known values are required to fit UInt64.
 pub fn decode_size(
   data : Bytes,
-  offset? : Int = 0,
-  max_width? : Int = 8,
-) -> (Size, Int) raise EbmlError {
+  offset~ : Int32 = 0,
+  max_width~ : Int32 = 8,
+) -> (Size, Int32) raise EbmlError {
   let marker = vint_marker(data, offset, max_width)
   if all_one_data(data, offset, marker) {
     return (Unknown, marker.width)
@@ -145,13 +147,13 @@ pub fn decode_size(
 }
 
 ///|
-fn known_size_fits(value : UInt64, width : Int) -> Bool {
+fn known_size_fits(value : UInt64, width : Int32) -> Bool {
   // For a named UInt64 value, every width >= 10 has at least 70 data bits.
-  width >= 10 || value < ((1UL << (7 * width)) - 1UL)
+  width >= 10 || value < (1UL << (7 * width)) - 1UL
 }
 
 ///|
-fn size_width(size : Size) -> Int {
+fn size_width(size : Size) -> Int32 {
   match size {
     Unknown => 1
     Known(value) => {
@@ -167,7 +169,7 @@ fn size_width(size : Size) -> Int {
 ///|
 /// Encode the shortest possible size by default, or preserve a requested
 /// field width. Unknown size can be spelled at any supported width.
-pub fn encode_size(size : Size, width? : Int = 0) -> Bytes raise EbmlError {
+pub fn encode_size(size : Size, width~ : Int32 = 0) -> Bytes raise EbmlError {
   guard width >= 0 && width <= max_vint_width else {
     raise Limit(0UL, "VINT width must be within 0..256")
   }
@@ -175,15 +177,16 @@ pub fn encode_size(size : Size, width? : Int = 0) -> Bytes raise EbmlError {
   let marker_octet = (width - 1) / 8
   let marker_mask = 0x80 >> ((width - 1) % 8)
   match size {
-    Unknown => Bytes::makei(width, index => {
-      if index < marker_octet {
-        b'\x00'
-      } else if index == marker_octet {
-        (marker_mask * 2 - 1).to_byte()
-      } else {
-        b'\xff'
-      }
-    })
+    Unknown =>
+      Bytes::makei(width, index => {
+        if index < marker_octet {
+          b'\x00'
+        } else if index == marker_octet {
+          (marker_mask * 2 - 1).to_byte()
+        } else {
+          b'\xff'
+        }
+      })
     Known(value) => {
       guard known_size_fits(value, width) else {
         raise Invalid(0UL, "element size does not fit the requested VINT width")

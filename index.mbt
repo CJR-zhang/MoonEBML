@@ -5,8 +5,8 @@ pub(all) struct Entry {
   element : ElementHeader
   end : UInt64
   rule : Rule?
-  parent : Int?
-  document : Int
+  parent : Int32?
+  document : Int32
   checksum : ElementHeader?
 } derive(Debug)
 
@@ -14,7 +14,7 @@ pub(all) struct Entry {
 pub(all) struct Document {
   header : DocumentHeader
   end : UInt64
-  roots : Array[Int]
+  roots : Array[Int32]
   schema : Schema
 }
 
@@ -22,19 +22,19 @@ pub(all) struct Document {
 pub struct Index {
   priv source : Source
   priv entries : Array[Entry]
-  priv children : Array[Array[Int]]
+  priv children : Array[Array[Int32]]
   priv documents : Array[Document]
 }
 
 ///|
 priv struct IndexBuilder {
   entries : Array[Entry]
-  children : Array[Array[Int]]
+  children : Array[Array[Int32]]
   documents : Array[Document]
-  stack : Array[Int]
+  stack : Array[Int32]
   profiles : Map[String, Schema]
   mut header : DocumentHeader?
-  mut roots : Array[Int]
+  mut roots : Array[Int32]
 }
 
 ///|
@@ -43,7 +43,7 @@ fn IndexBuilder::add(
   element : ElementHeader,
   rule : Rule?,
   end : UInt64,
-) -> Int {
+) -> Int32 {
   let index = self.entries.length()
   let parent = self.stack.last()
   self.entries.push({
@@ -82,13 +82,18 @@ fn IndexBuilder::consume(
         raise Invalid(element.offset, "index received an unmatched master end")
       }
       let prior = self.entries[index]
-      self.entries[index] = { ..prior, end, checksum }
+      self.entries[index] = { ..prior, end, checksum, }
     }
     DocumentEnd(end) => {
       guard self.header is Some(header) && self.stack.is_empty() else {
         raise Invalid(end, "index received an incomplete document")
       }
-      self.documents.push({ header, end, roots: self.roots, schema: self.profiles[header.doc_type] })
+      self.documents.push({
+        header,
+        end,
+        roots: self.roots,
+        schema: self.profiles[header.doc_type],
+      })
       self.header = None
     }
   }
@@ -127,33 +132,33 @@ pub fn Index::build(
 }
 
 ///|
-pub fn Index::element_count(self : Index) -> Int {
+pub fn Index::element_count(self : Index) -> Int32 {
   self.entries.length()
 }
 
 ///|
-pub fn Index::document_count(self : Index) -> Int {
+pub fn Index::document_count(self : Index) -> Int32 {
   self.documents.length()
 }
 
 ///|
-pub fn Index::entry(self : Index, index : Int) -> Entry? {
+pub fn Index::entry(self : Index, index : Int32) -> Entry? {
   self.entries.get(index)
 }
 
 ///|
-pub fn Index::document(self : Index, index : Int) -> Document? {
-  self.documents.get(index).map(doc => { ..doc, roots: doc.roots.copy() })
+pub fn Index::document(self : Index, index : Int32) -> Document? {
+  self.documents.get(index).map(doc => { ..doc, roots: doc.roots.copy(), })
 }
 
 ///|
-pub fn Index::children(self : Index, index : Int) -> Array[Int] {
+pub fn Index::children(self : Index, index : Int32) -> Array[Int32] {
   self.children.get(index).map(children => children.copy()).unwrap_or([])
 }
 
 ///|
-pub fn Index::ancestors(self : Index, index : Int) -> Array[Int] {
-  let chain : Array[Int] = []
+pub fn Index::ancestors(self : Index, index : Int32) -> Array[Int32] {
+  let chain : Array[Int32] = []
   let mut cursor = self.entries.get(index).bind(entry => entry.parent)
   while cursor is Some(parent) {
     chain.push(parent)
@@ -167,16 +172,16 @@ pub fn Index::ancestors(self : Index, index : Int) -> Array[Int] {
 /// document order. An empty path returns the document-level element list.
 pub fn Index::find_path(
   self : Index,
-  document : Int,
+  document : Int32,
   path : ArrayView[Bytes],
-) -> Array[Int] {
+) -> Array[Int32] {
   guard self.documents.get(document) is Some(doc) else { return [] }
   if path.is_empty() {
     return doc.roots.copy()
   }
   let mut siblings = doc.roots
   for depth = 0; depth < path.length(); depth = depth + 1 {
-    let matches : Array[Int] = []
+    let matches : Array[Int32] = []
     for index in siblings {
       if self.entries[index].element.id == path[depth] {
         if depth + 1 == path.length() {
@@ -199,9 +204,9 @@ pub fn Index::find_path(
 /// The envelope header bytes are exposed through the document metadata.
 pub fn Index::at_offset(
   self : Index,
-  document : Int,
+  document : Int32,
   offset : UInt64,
-) -> Int? {
+) -> Int32? {
   guard self.documents.get(document) is Some(doc) else { return None }
   let mut siblings = doc.roots
   let mut result = None
@@ -230,7 +235,7 @@ pub fn Index::at_offset(
 }
 
 ///|
-fn Index::require(self : Index, index : Int) -> Entry raise EbmlError {
+fn Index::require(self : Index, index : Int32) -> Entry raise EbmlError {
   guard self.entries.get(index) is Some(entry) else {
     raise Invalid(0UL, "invalid index entry number")
   }
@@ -240,13 +245,16 @@ fn Index::require(self : Index, index : Int) -> Entry raise EbmlError {
 ///|
 pub fn Index::read_payload(
   self : Index,
-  index : Int,
-  max_bytes~ : Int = 1024 * 1024,
+  index : Int32,
+  max_bytes~ : Int32 = 1024 * 1024,
 ) -> Bytes raise EbmlError {
   let entry = self.require(index)
   let length = entry.end - entry.element.payload_offset
   if max_bytes < 0 || length > max_bytes.to_uint64() {
-    raise Limit(entry.element.payload_offset, "indexed payload exceeds read budget")
+    raise Limit(
+      entry.element.payload_offset,
+      "indexed payload exceeds read budget",
+    )
   }
   self.source.read_exact(entry.element.payload_offset, length.to_int())
 }
@@ -254,8 +262,8 @@ pub fn Index::read_payload(
 ///|
 pub fn Index::read_value(
   self : Index,
-  index : Int,
-  max_bytes~ : Int = 1024 * 1024,
+  index : Int32,
+  max_bytes~ : Int32 = 1024 * 1024,
 ) -> PayloadValue raise EbmlError {
   let entry = self.require(index)
   let kind = entry.rule.map(rule => rule.kind).unwrap_or(ElementKind::Binary)
@@ -277,9 +285,9 @@ pub fn Index::read_value(
 /// defaulted child returns a value without fabricating a location in the file.
 pub fn Index::read_child(
   self : Index,
-  parent : Int,
+  parent : Int32,
   rule : Rule,
-  max_bytes~ : Int = 1024 * 1024,
+  max_bytes~ : Int32 = 1024 * 1024,
 ) -> PayloadValue? raise EbmlError {
   let entry = self.require(parent)
   if !rule.at_parent(Some(entry.element.id)) {

@@ -6,9 +6,9 @@ priv struct StructuralRules {
 ///|
 fn StructuralRules::master(
   self : StructuralRules,
-  code : UInt,
+  code : UInt32,
   name : String,
-  parent : UInt?,
+  parent : UInt32?,
   repeated~ : Bool = false,
   unknown_size~ : Bool = false,
   recursive~ : Bool = false,
@@ -17,8 +17,16 @@ fn StructuralRules::master(
   let base = Rule::new(id(code), name, parent.map(id), ElementKind::Master)
   self.rules.push({
     ..base,
-    min_occurs: if required || parent is None { 1 } else { 0 },
-    max_occurs: if repeated { None } else { Some(1) },
+    min_occurs: if required || parent is None {
+      1
+    } else {
+      0
+    },
+    max_occurs: if repeated {
+      None
+    } else {
+      Some(1)
+    },
     unknown_size,
     recursive,
   })
@@ -27,8 +35,8 @@ fn StructuralRules::master(
 ///|
 fn StructuralRules::fields(
   self : StructuralRules,
-  parent : UInt,
-  fields : Array[(UInt, String, ElementKind)],
+  parent : UInt32,
+  fields : Array[(UInt32, String, ElementKind)],
 ) -> Unit {
   for (code, name, kind) in fields {
     self.rules.push(Rule::new(id(code), name, Some(id(parent)), kind))
@@ -36,12 +44,18 @@ fn StructuralRules::fields(
 }
 
 ///|
-fn StructuralRules::seek_and_info(self : StructuralRules, segment : UInt) -> Unit {
+fn StructuralRules::seek_and_info(
+  self : StructuralRules,
+  segment : UInt32,
+) -> Unit {
   let seek_head = 0x114d9b74U
   let seek = 0x4dbbU
   self.master(seek_head, "SeekHead", Some(segment), repeated=true)
   self.master(seek, "Seek", Some(seek_head), repeated=true)
-  self.fields(seek, [(0x53abU, "SeekID", Binary), (0x53acU, "SeekPosition", Unsigned)])
+  self.fields(seek, [
+    (0x53abU, "SeekID", Binary),
+    (0x53acU, "SeekPosition", Unsigned),
+  ])
   let info = 0x1549a966U
   self.master(info, "Info", Some(segment), required=true)
   self.fields(info, [
@@ -55,7 +69,12 @@ fn StructuralRules::seek_and_info(self : StructuralRules, segment : UInt) -> Uni
     (0x4d80U, "MuxingApp", Utf8),
     (0x5741U, "WritingApp", Utf8),
   ])
-  let timestamp_scale = Rule::new(id(0x2ad7b1U), "TimestampScale", Some(id(info)), Unsigned)
+  let timestamp_scale = Rule::new(
+    id(0x2ad7b1U),
+    "TimestampScale",
+    Some(id(info)),
+    Unsigned,
+  )
   self.rules.push({
     ..timestamp_scale,
     min_occurs: 1,
@@ -64,7 +83,10 @@ fn StructuralRules::seek_and_info(self : StructuralRules, segment : UInt) -> Uni
 }
 
 ///|
-fn StructuralRules::track_fields(self : StructuralRules, segment : UInt) -> Unit {
+fn StructuralRules::track_fields(
+  self : StructuralRules,
+  segment : UInt32,
+) -> Unit {
   let tracks = 0x1654ae6bU
   let track = 0xaeU
   let video = 0xe0U
@@ -108,10 +130,19 @@ fn StructuralRules::track_fields(self : StructuralRules, segment : UInt) -> Unit
 }
 
 ///|
-fn StructuralRules::media_layout(self : StructuralRules, segment : UInt) -> Unit {
+fn StructuralRules::media_layout(
+  self : StructuralRules,
+  segment : UInt32,
+) -> Unit {
   let cluster = 0x1f43b675U
   let group = 0xa0U
-  self.master(cluster, "Cluster", Some(segment), repeated=true, unknown_size=true)
+  self.master(
+    cluster,
+    "Cluster",
+    Some(segment),
+    repeated=true,
+    unknown_size=true,
+  )
   self.fields(cluster, [
     (0xe7U, "Timestamp", Unsigned),
     (0xa7U, "Position", Unsigned),
@@ -137,7 +168,12 @@ fn StructuralRules::media_layout(self : StructuralRules, segment : UInt) -> Unit
   self.master(cues, "Cues", Some(segment))
   self.master(cue_point, "CuePoint", Some(cues), repeated=true)
   self.fields(cue_point, [(0xb3U, "CueTime", Unsigned)])
-  self.master(track_positions, "CueTrackPositions", Some(cue_point), repeated=true)
+  self.master(
+    track_positions,
+    "CueTrackPositions",
+    Some(cue_point),
+    repeated=true,
+  )
   self.fields(track_positions, [
     (0xf7U, "CueTrack", Unsigned),
     (0xf1U, "CueClusterPosition", Unsigned),
@@ -148,7 +184,7 @@ fn StructuralRules::media_layout(self : StructuralRules, segment : UInt) -> Unit
 }
 
 ///|
-fn StructuralRules::metadata(self : StructuralRules, segment : UInt) -> Unit {
+fn StructuralRules::metadata(self : StructuralRules, segment : UInt32) -> Unit {
   let attachments = 0x1941a469U
   let attached_file = 0x61a7U
   self.master(attachments, "Attachments", Some(segment))
@@ -202,7 +238,7 @@ fn StructuralRules::metadata(self : StructuralRules, segment : UInt) -> Unit {
 /// Unknown finite elements are retained as opaque ranges by default.
 pub fn matroska_structure() -> Schema raise EbmlError {
   let segment = 0x18538067U
-  let builder : StructuralRules = { rules: [] }
+  let builder : StructuralRules = { rules: [], }
   builder.master(segment, "Segment", None, unknown_size=true)
   builder.seek_and_info(segment)
   builder.track_fields(segment)
@@ -215,7 +251,7 @@ pub fn matroska_structure() -> Schema raise EbmlError {
 pub fn media_profiles() -> Array[Profile] raise EbmlError {
   let schema = matroska_structure()
   [
-    { doc_type: "matroska", read_version: 4UL, schema },
-    { doc_type: "webm", read_version: 4UL, schema },
+    { doc_type: "matroska", read_version: 4UL, schema, },
+    { doc_type: "webm", read_version: 4UL, schema, },
   ]
 }

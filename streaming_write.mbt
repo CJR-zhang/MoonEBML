@@ -10,16 +10,16 @@ priv enum StreamData {
 pub struct StreamDraft {
   priv code : Bytes
   priv data : StreamData
-  priv width : Int
+  priv width : Int32
 }
 
 ///|
 pub fn StreamDraft::bytes(
   code : Bytes,
   data : Bytes,
-  size_width~ : Int = 0,
+  size_width~ : Int32 = 0,
 ) -> StreamDraft {
-  { code, data: BytesPayload(data), width: size_width }
+  { code, data: BytesPayload(data), width: size_width, }
 }
 
 ///|
@@ -28,9 +28,9 @@ pub fn StreamDraft::range(
   source : Source,
   offset : UInt64,
   length : UInt64,
-  size_width~ : Int = 0,
+  size_width~ : Int32 = 0,
 ) -> StreamDraft {
-  { code, data: RangePayload(source, offset, length), width: size_width }
+  { code, data: RangePayload(source, offset, length), width: size_width, }
 }
 
 ///|
@@ -39,27 +39,36 @@ pub fn StreamDraft::master(
   children : Array[StreamDraft],
   unknown_size~ : Bool = false,
   checksum~ : Bool = false,
-  size_width~ : Int = 0,
+  size_width~ : Int32 = 0,
 ) -> StreamDraft {
-  { code, data: StreamChildren(children, unknown_size, checksum), width: size_width }
+  {
+    code,
+    data: StreamChildren(children, unknown_size, checksum),
+    width: size_width,
+  }
 }
 
 ///|
 fn StreamDraft::from_element(element : ElementDraft) -> StreamDraft {
   match element.body {
-    Leaf(data) => StreamDraft::bytes(element.id, data, size_width=element.size_width)
-    Children(master) => StreamDraft::master(
-      element.id,
-      master.children.map(StreamDraft::from_element),
-      unknown_size=master.unknown_size,
-      checksum=master.checksum,
-      size_width=element.size_width,
-    )
+    Leaf(data) =>
+      StreamDraft::bytes(element.id, data, size_width=element.size_width)
+    Children(master) =>
+      StreamDraft::master(
+        element.id,
+        master.children.map(StreamDraft::from_element),
+        unknown_size=master.unknown_size,
+        checksum=master.checksum,
+        size_width=element.size_width,
+      )
   }
 }
 
 ///|
-pub fn Index::borrow_leaf(self : Index, index : Int) -> StreamDraft raise EbmlError {
+pub fn Index::borrow_leaf(
+  self : Index,
+  index : Int32,
+) -> StreamDraft raise EbmlError {
   let entry = self.require(index)
   if (entry.rule is Some(rule) && rule.kind == ElementKind::Master) ||
     entry.element.id == crc_id {
@@ -76,11 +85,11 @@ pub fn Index::borrow_leaf(self : Index, index : Int) -> StreamDraft raise EbmlEr
 
 ///|
 pub(all) struct StreamLimits {
-  max_depth : Int
-  max_elements : Int
+  max_depth : Int32
+  max_elements : Int32
   max_output : UInt64
   max_checksum_bytes : UInt64
-  block_bytes : Int
+  block_bytes : Int32
 }
 
 ///|
@@ -109,7 +118,11 @@ fn Piece::size(self : Piece) -> UInt64 {
 }
 
 ///|
-fn Piece::read(self : Piece, offset : UInt64, len : Int) -> Bytes raise EbmlError {
+fn Piece::read(
+  self : Piece,
+  offset : UInt64,
+  len : Int32,
+) -> Bytes raise EbmlError {
   match self {
     Inline(bytes) => bytes[offset.to_int():offset.to_int() + len].to_owned()
     Borrowed(source, start, _) => source.read_exact(start + offset, len)
@@ -126,14 +139,14 @@ priv struct Scheduled {
 pub struct StreamPlan {
   priv bytes : UInt64
   priv intervals : Array[Scheduled]
-  priv block_bytes : Int
+  priv block_bytes : Int32
 }
 
 ///|
 priv struct StreamBuilder {
   pieces : Array[Piece]
   limits : StreamLimits
-  mut count : Int
+  mut count : Int32
   mut checked : UInt64
 }
 
@@ -154,16 +167,20 @@ fn StreamBuilder::charge(self : StreamBuilder) -> Unit raise EbmlError {
 }
 
 ///|
-fn piece_block(remain : UInt64, max : Int) -> Int {
-  if remain <= max.to_uint64() { remain.to_int() } else { max }
+fn piece_block(remain : UInt64, max : Int32) -> Int32 {
+  if remain <= max.to_uint64() {
+    remain.to_int()
+  } else {
+    max
+  }
 }
 
 ///|
 fn StreamBuilder::digest(
   self : StreamBuilder,
-  start : Int,
+  start : Int32,
   length : UInt64,
-) -> UInt raise EbmlError {
+) -> UInt32 raise EbmlError {
   let cap = self.limits.max_checksum_bytes
   if length > cap - self.checked {
     raise Limit(0UL, "stream plan checksum budget exhausted")
@@ -187,7 +204,7 @@ fn StreamBuilder::digest(
 fn StreamBuilder::add(
   self : StreamBuilder,
   draft : StreamDraft,
-  depth : Int,
+  depth : Int32,
 ) -> UInt64 raise EbmlError {
   if depth > self.limits.max_depth {
     raise Limit(0UL, "stream plan nesting limit exceeded")
@@ -209,7 +226,9 @@ fn StreamBuilder::add(
       (len, Known(len))
     }
     RangePayload(source, from, len) => {
-      if draft.code == ebml_id || from > source.length() || len > source.length() - from {
+      if draft.code == ebml_id ||
+        from > source.length() ||
+        len > source.length() - from {
         raise Invalid(from, "borrowed payload lies outside its source")
       }
       self.pieces.push(Borrowed(source, from, len))
@@ -226,7 +245,11 @@ fn StreamBuilder::add(
       }
       let mut payload = 0UL
       for child in children {
-        payload = add_stream(payload, self.add(child, depth + 1), self.limits.max_output)
+        payload = add_stream(
+          payload,
+          self.add(child, depth + 1),
+          self.limits.max_output,
+        )
       }
       if checksum {
         let digest = self.digest(piece + 1, payload)
@@ -248,11 +271,14 @@ pub fn plan_stream(
   drafts : Array[StreamDraft],
   limits~ : StreamLimits = StreamLimits::default(),
 ) -> StreamPlan raise EbmlError {
-  if limits.max_depth <= 0 || limits.max_depth > 256 || limits.max_elements <= 0 ||
-    limits.block_bytes <= 0 || limits.block_bytes > 16 * 1024 * 1024 {
+  if limits.max_depth <= 0 ||
+    limits.max_depth > 256 ||
+    limits.max_elements <= 0 ||
+    limits.block_bytes <= 0 ||
+    limits.block_bytes > 16 * 1024 * 1024 {
     raise Limit(0UL, "invalid stream planning bounds")
   }
-  let builder : StreamBuilder = { pieces: [], limits, count: 0, checked: 0UL }
+  let builder : StreamBuilder = { pieces: [], limits, count: 0, checked: 0UL, }
   let mut total = 0UL
   for draft in drafts {
     total = add_stream(total, builder.add(draft, 1), limits.max_output)
@@ -261,14 +287,14 @@ pub fn plan_stream(
   let mut at = 0UL
   for item in builder.pieces {
     if item.size() != 0UL {
-      intervals.push({ at, item })
+      intervals.push({ at, item, })
       at += item.size()
     }
   }
   if at != total {
     raise Invalid(at, "composed output does not match the planned length")
   }
-  { bytes: total, intervals, block_bytes: limits.block_bytes }
+  { bytes: total, intervals, block_bytes: limits.block_bytes, }
 }
 
 ///|
@@ -277,7 +303,7 @@ pub fn StreamPlan::length(self : StreamPlan) -> UInt64 {
 }
 
 ///|
-fn StreamPlan::locate(self : StreamPlan, byte : UInt64) -> Int {
+fn StreamPlan::locate(self : StreamPlan, byte : UInt64) -> Int32 {
   let mut lo = 0
   let mut hi = self.intervals.length()
   while lo < hi {

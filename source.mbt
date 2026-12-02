@@ -3,15 +3,15 @@
 /// for the lifetime of a scan or edit plan.
 pub struct Source {
   length : UInt64
-  priv reader : (UInt64, Int) -> Bytes raise EbmlError
+  priv reader : (UInt64, Int32) -> Bytes raise EbmlError
 }
 
 ///|
 pub fn Source::new(
   length : UInt64,
-  reader : (UInt64, Int) -> Bytes raise EbmlError,
+  reader : (UInt64, Int32) -> Bytes raise EbmlError,
 ) -> Source {
-  { length, reader }
+  { length, reader, }
 }
 
 ///|
@@ -31,7 +31,7 @@ pub fn Source::length(self : Source) -> UInt64 {
 pub fn Source::read_exact(
   self : Source,
   offset : UInt64,
-  count : Int,
+  count : Int32,
 ) -> Bytes raise EbmlError {
   if count < 0 {
     raise Invalid(offset, "negative read length")
@@ -55,8 +55,8 @@ pub(all) struct ElementHeader {
   offset : UInt64
   payload_offset : UInt64
   size : Size
-  id_width : Int
-  size_width : Int
+  id_width : Int32
+  size_width : Int32
 } derive(Eq, Debug)
 
 ///|
@@ -76,7 +76,7 @@ pub fn ElementHeader::end_offset(self : ElementHeader) -> UInt64? {
 pub fn ElementHeader::read_payload(
   self : ElementHeader,
   source : Source,
-  max_bytes~ : Int = 1024 * 1024,
+  max_bytes~ : Int32 = 1024 * 1024,
 ) -> Bytes raise EbmlError {
   match self.size {
     Known(count) => {
@@ -95,7 +95,7 @@ fn vint_field(
   source : Source,
   offset : UInt64,
   bound : UInt64,
-  max_width : Int,
+  max_width : Int32,
 ) -> Bytes raise EbmlError {
   if max_width <= 0 || max_width > max_vint_width {
     raise Limit(offset, "invalid VINT width budget")
@@ -120,7 +120,9 @@ fn vint_field(
       if width.to_uint64() > bound - offset {
         raise Truncated(offset, width)
       }
-      return if width == 1 { Bytes::make(1, octet.to_byte()) } else {
+      return if width == 1 {
+        Bytes::make(1, octet.to_byte())
+      } else {
         source.read_exact(offset, width)
       }
     }
@@ -146,8 +148,8 @@ pub fn Source::element_at(
   self : Source,
   offset : UInt64,
   bound~ : UInt64 = self.length,
-  max_id~ : Int = 4,
-  max_size~ : Int = 8,
+  max_id~ : Int32 = 4,
+  max_size~ : Int32 = 8,
 ) -> ElementHeader raise EbmlError {
   if bound > self.length || offset > bound {
     raise Invalid(offset, "element boundary is outside the source")
@@ -169,5 +171,5 @@ pub fn Source::element_at(
       }
     Unknown => ()
   }
-  { id: element_id, offset, payload_offset, size, id_width, size_width }
+  { id: element_id, offset, payload_offset, size, id_width, size_width, }
 }

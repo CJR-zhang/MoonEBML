@@ -9,8 +9,8 @@ pub(all) struct SpanWrite {
 priv struct ChecksumScope {
   field : ElementHeader
   end : UInt64
-  original : UInt
-  updated : UInt
+  original : UInt32
+  updated : UInt32
 }
 
 ///|
@@ -18,18 +18,25 @@ pub struct CheckedEdit {
   priv region : EditPlan
   priv writes : Array[SpanWrite]
   priv scopes : Array[ChecksumScope]
-  priv block_bytes : Int
+  priv block_bytes : Int32
 }
 
 ///|
 fn ChecksumScope::digest(
   self : ChecksumScope,
   source : Source,
-  block_bytes : Int,
-) -> UInt raise EbmlError {
-  let actual = source.element_at(self.field.offset, bound=self.end, max_size=max_vint_width)
+  block_bytes : Int32,
+) -> UInt32 raise EbmlError {
+  let actual = source.element_at(
+    self.field.offset,
+    bound=self.end,
+    max_size=max_vint_width,
+  )
   if actual != self.field {
-    raise Invalid(self.field.offset, "CRC field no longer matches the indexed scope")
+    raise Invalid(
+      self.field.offset,
+      "CRC field no longer matches the indexed scope",
+    )
   }
   let start = known_end(self.field)
   crc32_source(source, start, self.end - start, block_bytes~)
@@ -41,7 +48,8 @@ fn overlay_source(base : Source, writes : Array[SpanWrite]) -> Source {
     let bytes = base.read_exact(offset, count)
     let end = offset + count.to_uint64()
     let overlaps = writes.filter(write => {
-      write.offset < end && write.offset + write.replacement.length().to_uint64() > offset
+      write.offset < end &&
+      write.offset + write.replacement.length().to_uint64() > offset
     })
     if overlaps.is_empty() {
       return bytes
@@ -63,7 +71,7 @@ fn overlay_source(base : Source, writes : Array[SpanWrite]) -> Source {
 }
 
 ///|
-fn checksum_bytes(value : UInt) -> Bytes {
+fn checksum_bytes(value : UInt32) -> Bytes {
   Bytes::makei(4, i => (value >> (i * 8)).to_byte())
 }
 
@@ -72,21 +80,23 @@ fn checksum_bytes(value : UInt) -> Bytes {
 /// innermost checked master to the outermost. Existing CRCs must be sound.
 pub fn Index::plan_checked_edit(
   self : Index,
-  index : Int,
+  index : Int32,
   replacement : Bytes,
-  max_region_bytes~ : Int = 16 * 1024 * 1024,
+  max_region_bytes~ : Int32 = 16 * 1024 * 1024,
   max_checksum_bytes~ : UInt64 = 4UL * 1024UL * 1024UL * 1024UL,
-  block_bytes~ : Int = 64 * 1024,
+  block_bytes~ : Int32 = 64 * 1024,
 ) -> CheckedEdit raise EbmlError {
   if block_bytes <= 0 || block_bytes > 16 * 1024 * 1024 {
     raise Limit(0UL, "invalid edit checksum block budget")
   }
   let region = self.plan_region(index, replacement, max_region_bytes, true)
-  let writes : Array[SpanWrite] = [{
-    offset: region.offset(),
-    expected: region.expected(),
-    replacement: region.replacement(),
-  }]
+  let writes : Array[SpanWrite] = [
+    {
+      offset: region.offset(),
+      expected: region.expected(),
+      replacement: region.replacement(),
+    },
+  ]
   let scopes : Array[ChecksumScope] = []
   let mut remaining = max_checksum_bytes
   for ancestor in self.ancestors(index).rev() {
@@ -100,19 +110,24 @@ pub fn Index::plan_checked_edit(
     remaining -= coverage
     let current = self.source.read_exact(field.payload_offset, 4)
     let expected = decode_crc32(current[:], offset=field.payload_offset)
-    let scope : ChecksumScope = { field, end: owner.end, original: expected, updated: expected }
+    let scope : ChecksumScope = {
+      field,
+      end: owner.end,
+      original: expected,
+      updated: expected,
+    }
     if scope.digest(self.source, block_bytes) != expected {
       raise Invalid(field.payload_offset, "existing CRC-32 mismatch")
     }
     let updated = scope.digest(overlay_source(self.source, writes), block_bytes)
-    scopes.push({ ..scope, updated })
+    scopes.push({ ..scope, updated, })
     writes.push({
       offset: field.payload_offset,
       expected: current,
       replacement: checksum_bytes(updated),
     })
   }
-  { region, writes, scopes, block_bytes }
+  { region, writes, scopes, block_bytes, }
 }
 
 ///|
@@ -128,8 +143,12 @@ pub fn CheckedEdit::verify_before(
   self.region.verify_before(source)
   for scope in self.scopes {
     let position = scope.field.payload_offset
-    let current = decode_crc32(source.read_exact(position, 4)[:], offset=position)
-    if current != scope.original || scope.digest(source, self.block_bytes) != scope.original {
+    let current = decode_crc32(
+      source.read_exact(position, 4)[:],
+      offset=position,
+    )
+    if current != scope.original ||
+      scope.digest(source, self.block_bytes) != scope.original {
       raise Invalid(position, "checksum scope changed after edit planning")
     }
   }
@@ -143,8 +162,12 @@ pub fn CheckedEdit::verify_after(
   self.region.verify_after(source)
   for scope in self.scopes {
     let position = scope.field.payload_offset
-    let current = decode_crc32(source.read_exact(position, 4)[:], offset=position)
-    if current != scope.updated || scope.digest(source, self.block_bytes) != scope.updated {
+    let current = decode_crc32(
+      source.read_exact(position, 4)[:],
+      offset=position,
+    )
+    if current != scope.updated ||
+      scope.digest(source, self.block_bytes) != scope.updated {
       raise Invalid(position, "written checksum scope failed verification")
     }
   }

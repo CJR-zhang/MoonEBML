@@ -21,8 +21,8 @@ pub(all) struct DocumentHeader {
   doc_type : String
   doc_version : UInt64
   doc_read_version : UInt64
-  max_id_width : Int
-  max_size_width : Int
+  max_id_width : Int32
+  max_size_width : Int32
   extensions : Array[Extension]
 } derive(Eq, Debug)
 
@@ -53,7 +53,7 @@ fn header_unsigned(
 fn header_string(
   source : Source,
   element : ElementHeader,
-  budget : Int,
+  budget : Int32,
 ) -> String raise EbmlError {
   let data = element.read_payload(source, max_bytes=budget)
   let value = decode_ascii(data) catch {
@@ -71,7 +71,10 @@ fn header_checksum(
   parent : ElementHeader,
 ) -> Unit raise EbmlError {
   if element.offset != parent.payload_offset || element.size != Known(4UL) {
-    raise Invalid(element.offset, "CRC must be the first child and contain four bytes")
+    raise Invalid(
+      element.offset,
+      "CRC must be the first child and contain four bytes",
+    )
   }
 }
 
@@ -79,7 +82,7 @@ fn header_checksum(
 fn read_extension(
   source : Source,
   item : ElementHeader,
-  max_header_bytes : Int,
+  max_header_bytes : Int32,
 ) -> Extension raise EbmlError {
   let end = known_end(item)
   let mut at = item.payload_offset
@@ -108,7 +111,7 @@ fn read_extension(
   match (name, version) {
     (Some(name), Some(version)) =>
       if version != 0UL {
-        { name, version }
+        { name, version, }
       } else {
         raise Invalid(item.offset, "DocTypeExtensionVersion must be positive")
       }
@@ -122,15 +125,16 @@ fn read_extension(
 pub fn Source::document_header(
   self : Source,
   offset~ : UInt64 = 0UL,
-  max_header_bytes~ : Int = 64 * 1024,
-  max_width~ : Int = 32,
+  max_header_bytes~ : Int32 = 64 * 1024,
+  max_width~ : Int32 = 32,
 ) -> DocumentHeader raise EbmlError {
   let element = self.element_at(offset)
   if element.id != ebml_id {
     raise Invalid(offset, "expected an EBML header")
   }
   let end = known_end(element)
-  if max_header_bytes <= 0 || end - element.payload_offset > max_header_bytes.to_uint64() {
+  if max_header_bytes <= 0 ||
+    end - element.payload_offset > max_header_bytes.to_uint64() {
     raise Limit(offset, "EBML header exceeds the configured byte budget")
   }
   let fields : Map[Bytes, Bool] = Map([])
@@ -148,8 +152,13 @@ pub fn Source::document_header(
     let field = self.element_at(at, bound=end)
     at = known_end(field)
     match field.id {
-      b"\x42\x86" | b"\x42\xf7" | b"\x42\xf2" | b"\x42\xf3"
-      | b"\x42\x82" | b"\x42\x87" | b"\x42\x85" => {
+      b"\x42\x86"
+      | b"\x42\xf7"
+      | b"\x42\xf2"
+      | b"\x42\xf3"
+      | b"\x42\x82"
+      | b"\x42\x87"
+      | b"\x42\x85" => {
         if fields.contains(field.id) {
           raise Invalid(field.offset, "duplicate singleton EBML header element")
         }
@@ -159,13 +168,15 @@ pub fn Source::document_header(
     }
     match field.id {
       b"\x42\x86" => ebml_version = header_unsigned(self, field, fallback=1UL)
-      b"\x42\xf7" => ebml_read_version = header_unsigned(self, field, fallback=1UL)
+      b"\x42\xf7" =>
+        ebml_read_version = header_unsigned(self, field, fallback=1UL)
       b"\x42\xf2" => max_id_width = header_unsigned(self, field, fallback=4UL)
       b"\x42\xf3" => max_size_width = header_unsigned(self, field, fallback=8UL)
       b"\x42\x82" =>
         doc_type = Some(header_string(self, field, max_header_bytes))
       b"\x42\x87" => doc_version = header_unsigned(self, field, fallback=1UL)
-      b"\x42\x85" => doc_read_version = header_unsigned(self, field, fallback=1UL)
+      b"\x42\x85" =>
+        doc_read_version = header_unsigned(self, field, fallback=1UL)
       b"\x42\x81" => {
         let extension = read_extension(self, field, max_header_bytes)
         if names.contains(extension.name) {
@@ -181,8 +192,10 @@ pub fn Source::document_header(
   guard doc_type is Some(doc_type) else {
     raise Invalid(offset, "required DocType is missing")
   }
-  if ebml_read_version == 0UL || ebml_version < ebml_read_version ||
-    doc_read_version == 0UL || doc_version < doc_read_version {
+  if ebml_read_version == 0UL ||
+    ebml_version < ebml_read_version ||
+    doc_read_version == 0UL ||
+    doc_version < doc_read_version {
     raise Invalid(offset, "invalid EBML or DocType version relationship")
   }
   if ebml_read_version > 1UL {
@@ -191,8 +204,10 @@ pub fn Source::document_header(
   if max_id_width < 4UL || max_size_width == 0UL {
     raise Invalid(offset, "invalid declared ID or size field width")
   }
-  if max_width <= 0 || max_width > max_vint_width ||
-    max_id_width > max_width.to_uint64() || max_size_width > max_width.to_uint64() {
+  if max_width <= 0 ||
+    max_width > max_vint_width ||
+    max_id_width > max_width.to_uint64() ||
+    max_size_width > max_width.to_uint64() {
     raise Limit(offset, "declared ID or size field width exceeds scan limit")
   }
   {

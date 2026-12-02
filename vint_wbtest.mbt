@@ -20,9 +20,7 @@ test "element ID boundaries are canonical and preserve their wire bytes" {
     assert_eq(consumed, width)
   }
   for bytes in [b"\xff", b"\x40\x00", b"\x40\x7e", b"\x7f\xff", b"\x20\x3f\xfe"] {
-    try {
-      ignore(decode_id(bytes))
-    } catch {
+    ignore(decode_id(bytes)) catch {
       Invalid(0UL, _) => continue
       error => raise error
     }
@@ -58,14 +56,17 @@ test "size transitions reserve the all-ones byte pattern at all widths" {
   assert_eq(encode_size(Known(127UL)), b"\x40\x7f")
   assert_eq(encode_size(Known(63UL), width=2), b"\x40\x3f")
   assert_eq(decode_size(b"\x40\x3f"), (Known(63UL), 2))
-  for width in 1..=9 {
+  for width in 1..<=9 {
     let maximum = (1UL << (7 * width)) - 2UL
     let maximum_bytes = encode_size(Known(maximum))
     let next_bytes = encode_size(Known(maximum + 1UL))
     let sentinel = encode_size(Unknown, width~)
     assert_eq(maximum_bytes.length(), width)
     assert_eq(next_bytes.length(), width + 1)
-    assert_eq(decode_size(maximum_bytes, max_width=width), (Known(maximum), width))
+    assert_eq(
+      decode_size(maximum_bytes, max_width=width),
+      (Known(maximum), width),
+    )
     assert_eq(decode_size(sentinel, max_width=width), (Unknown, width))
   }
   try {
@@ -85,10 +86,18 @@ test "known wide values stay within UInt64 while unknown values use all payload 
   assert_eq(decode_size(wire, max_width=10), (Known(highest), 10))
   let wide = encode_size(Known(highest), width=max_vint_width)
   let unknown = encode_size(Unknown, width=max_vint_width)
-  assert_eq(decode_size(wide, max_width=max_vint_width), (Known(highest), max_vint_width))
-  assert_eq(decode_size(unknown, max_width=max_vint_width), (Unknown, max_vint_width))
+  assert_eq(
+    decode_size(wide, max_width=max_vint_width),
+    (Known(highest), max_vint_width),
+  )
+  assert_eq(
+    decode_size(unknown, max_width=max_vint_width),
+    (Unknown, max_vint_width),
+  )
   try {
-    ignore(decode_size(b"\x00\x41\x00\x00\x00\x00\x00\x00\x00\x00", max_width=10))
+    ignore(
+      decode_size(b"\x00\x41\x00\x00\x00\x00\x00\x00\x00\x00", max_width=10),
+    )
     fail("oversize UInt64 was accepted")
   } catch {
     Limit(0UL, _) => ()

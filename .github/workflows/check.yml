@@ -1,0 +1,43 @@
+name: Verify MoonEBML
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [wasm, wasm-gc, js, native]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29
+        with:
+          version: '0.10.17+093cb8f9c'
+          core-version: '0.10.17+093cb8f9c'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: moon fmt --check
+      - run: moon check --target ${{ matrix.backend }} --deny-warn
+      - run: moon test --target ${{ matrix.backend }} --deny-warn
+      - run: moon run examples/observations --target ${{ matrix.backend }} --deny-warn
+      - if: matrix.backend == 'wasm'
+        run: python3 tools/package_smoke.py
+
+  interoperability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29
+        with:
+          version: '0.10.17+093cb8f9c'
+          core-version: '0.10.17+093cb8f9c'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: moon build --target js --release --deny-warn
+      - run: node tools/interop.mjs

@@ -3,8 +3,8 @@ pub(all) struct DocumentDraft {
   doc_type : String
   doc_version : UInt64
   doc_read_version : UInt64
-  max_id_width : Int
-  max_size_width : Int
+  max_id_width : Int32
+  max_size_width : Int32
   extensions : Array[Extension]
   checksum : Bool
 }
@@ -27,12 +27,12 @@ pub fn DocumentDraft::new(
 }
 
 ///|
-fn header_number(code : UInt, value : UInt64) -> ElementDraft raise EbmlError {
+fn header_number(code : UInt32, value : UInt64) -> ElementDraft raise EbmlError {
   ElementDraft::leaf(id(code), encode_unsigned(value))
 }
 
 ///|
-fn header_text(code : UInt, value : String) -> ElementDraft raise EbmlError {
+fn header_text(code : UInt32, value : String) -> ElementDraft raise EbmlError {
   if value.length() == 0 {
     raise Invalid(0UL, "a required header string is empty")
   }
@@ -46,8 +46,10 @@ pub fn DocumentDraft::envelope(
   if self.doc_read_version == 0UL || self.doc_read_version > self.doc_version {
     raise Invalid(0UL, "invalid document version and minimum read version")
   }
-  if self.max_id_width < 4 || self.max_id_width > max_vint_width ||
-    self.max_size_width < 1 || self.max_size_width > max_vint_width {
+  if self.max_id_width < 4 ||
+    self.max_id_width > max_vint_width ||
+    self.max_size_width < 1 ||
+    self.max_size_width > max_vint_width {
     raise Invalid(0UL, "invalid envelope ID or size width declaration")
   }
   let children = [
@@ -65,10 +67,12 @@ pub fn DocumentDraft::envelope(
       raise Invalid(0UL, "invalid or duplicate DocType extension")
     }
     names[extension.name] = true
-    children.push(ElementDraft::master(id(0x4281U), [
-      header_text(0x4283U, extension.name),
-      header_number(0x4284U, extension.version),
-    ]))
+    children.push(
+      ElementDraft::master(id(0x4281U), [
+        header_text(0x4283U, extension.name),
+        header_number(0x4284U, extension.version),
+      ]),
+    )
   }
   ElementDraft::master(ebml_id, children, checksum=self.checksum)
 }

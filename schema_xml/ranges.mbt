@@ -12,7 +12,10 @@ fn pieces(text : String) -> Array[Condition] raise @ebml.EbmlError {
   if pair.length() == 2 {
     let lo = pieces(pair[0])
     let hi = pieces(pair[1])
-    if lo.length() != 1 || hi.length() != 1 || !(lo[0] is Lower(_, _)) || !(hi[0] is Upper(_, _)) {
+    if lo.length() != 1 ||
+      hi.length() != 1 ||
+      !(lo[0] is Lower(_, _)) ||
+      !(hi[0] is Upper(_, _)) {
       raise @ebml.Invalid(0UL, "invalid compound numeric range")
     }
     return [lo[0], hi[0]]
@@ -20,16 +23,34 @@ fn pieces(text : String) -> Array[Condition] raise @ebml.EbmlError {
   if pair.length() != 1 || safe.is_empty() {
     raise @ebml.Invalid(0UL, "invalid numeric range")
   }
-  if safe.has_prefix(">=") { return [Lower(safe[2:].to_owned(), true)] }
-  if safe.has_prefix("<=") { return [Upper(safe[2:].to_owned(), true)] }
-  if safe.has_prefix(">") { return [Lower(safe[1:].to_owned(), false)] }
-  if safe.has_prefix("<") { return [Upper(safe[1:].to_owned(), false)] }
-  if safe.has_prefix("not") { return [Equal(safe[3:].to_owned(), false)] }
-  if safe.length() > 10 && (safe[10] == 'T' || safe[10] == 't') { return [Equal(safe, true)] }
+  if safe.has_prefix(">=") {
+    return [Lower(safe[2:].to_owned(), true)]
+  }
+  if safe.has_prefix("<=") {
+    return [Upper(safe[2:].to_owned(), true)]
+  }
+  if safe.has_prefix(">") {
+    return [Lower(safe[1:].to_owned(), false)]
+  }
+  if safe.has_prefix("<") {
+    return [Upper(safe[1:].to_owned(), false)]
+  }
+  if safe.has_prefix("not") {
+    return [Equal(safe[3:].to_owned(), false)]
+  }
+  if safe.length() > 10 && (safe[10] == 'T' || safe[10] == 't') {
+    return [Equal(safe, true)]
+  }
   for i in 1..<safe.length() {
-    if safe[i] == '-' && safe[i - 1] != 'p' && safe[i - 1] != 'P' &&
-      safe[i - 1] != 'e' && safe[i - 1] != 'E' {
-      return [Lower(safe[:i].to_owned(), true), Upper(safe[i + 1:].to_owned(), true)]
+    if safe[i] == '-' &&
+      safe[i - 1] != 'p' &&
+      safe[i - 1] != 'P' &&
+      safe[i - 1] != 'e' &&
+      safe[i - 1] != 'E' {
+      return [
+        Lower(safe[:i].to_owned(), true),
+        Upper(safe[i + 1:].to_owned(), true),
+      ]
     }
   }
   [Equal(safe, true)]
@@ -46,8 +67,10 @@ fn[T : Compare] make_predicate(
       Lower(value, _) | Upper(value, _) | Equal(value, _) => read(value)
     }
     let predicate : (T) -> Bool = match condition {
-      Lower(_, inclusive) => input => input > guard_value || (inclusive && input == guard_value)
-      Upper(_, inclusive) => input => input < guard_value || (inclusive && input == guard_value)
+      Lower(_, inclusive) =>
+        input => input > guard_value || (inclusive && input == guard_value)
+      Upper(_, inclusive) =>
+        input => input < guard_value || (inclusive && input == guard_value)
       Equal(_, expected) => input => (input == guard_value) == expected
     }
     checks.push(predicate)
@@ -57,11 +80,13 @@ fn[T : Compare] make_predicate(
 
 ///|
 fn unsigned_atom(text : String) -> UInt64 raise @ebml.EbmlError {
-  (if text.has_prefix("0x") {
-    @string.parse_uint64(text[2:], base=16)
-  } else {
-    @string.parse_uint64(text[:])
-  }) catch {
+  try {
+    if text.has_prefix("0x") {
+      @string.parse_uint64(text[2:], base=16)
+    } else {
+      @string.parse_uint64(text[:])
+    }
+  } catch {
     _ => raise @ebml.Invalid(0UL, "invalid unsigned schema value \{text}")
   }
 }
@@ -78,7 +103,11 @@ fn float_atom(text : String) -> Double raise @ebml.EbmlError {
   let negative = text.has_prefix("-")
   let unsigned = if negative { text[1:].to_owned() } else { text }
   if unsigned.has_prefix("0x") {
-    let chunks = unsigned[2:].to_owned().split("p").map(v => v.to_owned()).collect()
+    let chunks = unsigned[2:]
+      .to_owned()
+      .split("p")
+      .map(v => v.to_owned())
+      .collect()
     if chunks.length() != 2 {
       raise @ebml.Invalid(0UL, "malformed hexadecimal float \{text}")
     }
@@ -114,9 +143,13 @@ fn float_atom(text : String) -> Double raise @ebml.EbmlError {
       raise @ebml.Invalid(0UL, "missing hexadecimal mantissa")
     }
     if exponent < 0 {
-      for _ in 0..<(0 - exponent) { value /= 2.0 }
+      for _ in 0..<(0 - exponent) {
+        value /= 2.0
+      }
     } else {
-      for _ in 0..<exponent { value *= 2.0 }
+      for _ in 0..<exponent {
+        value *= 2.0
+      }
     }
     return if negative { -value } else { value }
   }
@@ -126,7 +159,10 @@ fn float_atom(text : String) -> Double raise @ebml.EbmlError {
 }
 
 ///|
-fn numeric_predicate(kind : @ebml.ElementKind, expr : String) -> ((@ebml.PayloadValue) -> Bool) raise @ebml.EbmlError {
+fn numeric_predicate(
+  kind : @ebml.ElementKind,
+  expr : String,
+) -> ((@ebml.PayloadValue) -> Bool) raise @ebml.EbmlError {
   match kind {
     Unsigned => {
       let check = make_predicate(expr, unsigned_atom)
@@ -138,18 +174,24 @@ fn numeric_predicate(kind : @ebml.ElementKind, expr : String) -> ((@ebml.Payload
     }
     Floating => {
       let check = make_predicate(expr, float_atom)
-      value => value is @ebml.FloatValue(number) && !number.is_nan() && check(number)
+      value => {
+        value is @ebml.FloatValue(number) && !number.is_nan() && check(number)
+      }
     }
     Date => {
       let check = make_predicate(expr, date_atom)
       value => value is @ebml.DateValue(number) && check(number)
     }
-    _ => raise @ebml.Unsupported(0UL, "numeric range requires a numeric payload")
+    _ =>
+      raise @ebml.Unsupported(0UL, "numeric range requires a numeric payload")
   }
 }
 
 ///|
-fn default_bytes(kind : @ebml.ElementKind, text : String) -> Bytes raise @ebml.EbmlError {
+fn default_bytes(
+  kind : @ebml.ElementKind,
+  text : String,
+) -> Bytes raise @ebml.EbmlError {
   match kind {
     Unsigned => @ebml.encode_unsigned(unsigned_atom(text))
     Signed => @ebml.encode_signed(signed_atom(text))

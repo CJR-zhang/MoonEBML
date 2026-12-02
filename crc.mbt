@@ -1,12 +1,8 @@
 ///|
-let ebml_crc32_table : FixedArray[UInt] = FixedArray::makei(256, index => {
+let ebml_crc32_table : FixedArray[UInt32] = FixedArray::makei(256, index => {
   let mut word = index.reinterpret_as_uint()
   for _ in 0..<8 {
-    word = if (word & 1U) != 0U {
-      (word >> 1) ^ 0xedb88320U
-    } else {
-      word >> 1
-    }
+    word = if (word & 1U) != 0U { (word >> 1) ^ 0xedb88320U } else { word >> 1 }
   }
   word
 })
@@ -14,16 +10,16 @@ let ebml_crc32_table : FixedArray[UInt] = FixedArray::makei(256, index => {
 ///|
 /// Rolling IEEE CRC-32 with the RFC 8794 initial value and final complement.
 pub struct Crc32 {
-  priv state : UInt
+  priv state : UInt32
 }
 
 ///|
 pub fn Crc32::new() -> Crc32 {
-  { state: 0xffffffffU }
+  { state: 0xffffffffU, }
 }
 
 ///|
-fn crc32_byte(state : UInt, value : Byte) -> UInt {
+fn crc32_byte(state : UInt32, value : Byte) -> UInt32 {
   let index = ((state ^ value.to_uint()) & 0xffU).reinterpret_as_int()
   (state >> 8) ^ ebml_crc32_table[index]
 }
@@ -38,17 +34,17 @@ pub fn Crc32::update(self : Crc32, data : BytesView) -> Crc32 {
 }
 
 ///|
-pub fn Crc32::value(self : Crc32) -> UInt {
+pub fn Crc32::value(self : Crc32) -> UInt32 {
   self.state ^ 0xffffffffU
 }
 
 ///|
-pub fn crc32(data : BytesView) -> UInt {
+pub fn crc32(data : BytesView) -> UInt32 {
   Crc32::new().update(data).value()
 }
 
 ///|
-pub fn encode_crc32(value : UInt) -> Bytes {
+pub fn encode_crc32(value : UInt32) -> Bytes {
   Bytes::makei(4, i => (value >> (8 * i)).to_byte())
 }
 
@@ -56,7 +52,7 @@ pub fn encode_crc32(value : UInt) -> Bytes {
 pub fn decode_crc32(
   data : BytesView,
   offset~ : UInt64 = 0UL,
-) -> UInt raise EbmlError {
+) -> UInt32 raise EbmlError {
   guard data.length() == 4 else {
     raise Invalid(offset, "CRC-32 payload must be four octets")
   }
@@ -73,8 +69,8 @@ pub fn crc32_source(
   source : Source,
   offset : UInt64,
   length : UInt64,
-  block_bytes~ : Int = 65536,
-) -> UInt raise EbmlError {
+  block_bytes~ : Int32 = 65536,
+) -> UInt32 raise EbmlError {
   guard block_bytes > 0 && block_bytes <= 16 * 1024 * 1024 else {
     raise Limit(offset, "CRC block size is outside the supported range")
   }

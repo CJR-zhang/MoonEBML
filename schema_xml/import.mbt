@@ -1,13 +1,13 @@
 ///|
 pub(all) struct ImportOptions {
-  max_chars : Int
-  max_rules : Int
+  max_chars : Int32
+  max_rules : Int32
   allow_partial : Bool
 }
 
 ///|
 pub fn ImportOptions::default() -> ImportOptions {
-  { max_chars: 4 * 1024 * 1024, max_rules: 10_000, allow_partial: false }
+  { max_chars: 4 * 1024 * 1024, max_rules: 10_000, allow_partial: false, }
 }
 
 ///|
@@ -21,7 +21,7 @@ priv struct Place {
   key : String
   parent : String?
   recursive : Bool
-  global : (Int, Int?)?
+  global : (Int32, Int32?)?
 }
 
 ///|
@@ -43,7 +43,10 @@ fn attribute(node : @xml.NamespaceElement, name : String) -> String? {
 }
 
 ///|
-fn required(node : @xml.NamespaceElement, name : String) -> String raise @ebml.EbmlError {
+fn required(
+  node : @xml.NamespaceElement,
+  name : String,
+) -> String raise @ebml.EbmlError {
   guard attribute(node, name) is Some(value) && !value.is_empty() else {
     raise @ebml.Invalid(0UL, "missing EBML schema attribute \{name}")
   }
@@ -51,7 +54,7 @@ fn required(node : @xml.NamespaceElement, name : String) -> String raise @ebml.E
 }
 
 ///|
-fn nonnegative(text : String) -> Int raise @ebml.EbmlError {
+fn nonnegative(text : String) -> Int32 raise @ebml.EbmlError {
   let value = @string.parse_int(text[:]) catch {
     _ => raise @ebml.Invalid(0UL, "invalid nonnegative integer \{text}")
   }
@@ -65,7 +68,7 @@ fn nonnegative(text : String) -> Int raise @ebml.EbmlError {
 fn optional_int(
   node : @xml.NamespaceElement,
   name : String,
-) -> Int? raise @ebml.EbmlError {
+) -> Int32? raise @ebml.EbmlError {
   match attribute(node, name) {
     Some(text) => Some(nonnegative(text))
     None => None
@@ -73,7 +76,10 @@ fn optional_int(
 }
 
 ///|
-fn flag(node : @xml.NamespaceElement, name : String) -> Bool raise @ebml.EbmlError {
+fn flag(
+  node : @xml.NamespaceElement,
+  name : String,
+) -> Bool raise @ebml.EbmlError {
   match attribute(node, name) {
     Some("1") | Some("true") => true
     None | Some("0") | Some("false") => false
@@ -83,7 +89,9 @@ fn flag(node : @xml.NamespaceElement, name : String) -> Bool raise @ebml.EbmlErr
 
 ///|
 fn digits(text : StringView) -> Bytes raise @ebml.EbmlError {
-  if text.is_empty() || text.length() % 2 != 0 || text.length() / 2 > @ebml.max_vint_width {
+  if text.is_empty() ||
+    text.length() % 2 != 0 ||
+    text.length() / 2 > @ebml.max_vint_width {
     raise @ebml.Invalid(0UL, "invalid hexadecimal byte count")
   }
   let out = FixedArray::make(text.length() / 2, b'\x00')
@@ -120,13 +128,17 @@ fn read_kind(text : String) -> @ebml.ElementKind raise @ebml.EbmlError {
 }
 
 ///|
-fn depth_part(text : String) -> (Int, Int?) raise @ebml.EbmlError {
+fn depth_part(text : String) -> (Int32, Int32?) raise @ebml.EbmlError {
   let parts = text.split("-").map(part => part.to_owned()).collect()
   if parts.length() != 2 {
     raise @ebml.Invalid(0UL, "invalid global depth expression")
   }
   let minimum = if parts[0].is_empty() { 0 } else { nonnegative(parts[0]) }
-  let maximum = if parts[1].is_empty() { None } else { Some(nonnegative(parts[1])) }
+  let maximum = if parts[1].is_empty() {
+    None
+  } else {
+    Some(nonnegative(parts[1]))
+  }
   if maximum is Some(value) && (value == 0 || value < minimum) {
     raise @ebml.Invalid(0UL, "invalid global depth ordering")
   }
@@ -141,12 +153,14 @@ fn placement(path : String, name : String) -> Place raise @ebml.EbmlError {
   }
   let prefixes : Array[String] = []
   let mut key = ""
-  let mut envelope : (Int, Int?)? = None
+  let mut envelope : (Int32, Int32?)? = None
   let mut global_parent : String? = None
   for i in 1..<parts.length() {
     let part = parts[i]
     if part.has_prefix("(") {
-      if i + 1 >= parts.length() || !parts[i + 1].has_prefix(")") || envelope is Some(_) {
+      if i + 1 >= parts.length() ||
+        !parts[i + 1].has_prefix(")") ||
+        envelope is Some(_) {
         raise @ebml.Invalid(0UL, "malformed global placeholder")
       }
       envelope = Some(depth_part(part[1:].to_owned()))
@@ -161,10 +175,17 @@ fn placement(path : String, name : String) -> Place raise @ebml.EbmlError {
   let recursive = atom.has_prefix("+")
   let atom = if recursive { atom[1:].to_owned() } else { atom }
   if atom != name {
-    raise @ebml.Invalid(0UL, "path terminal does not match element name \{name}")
+    raise @ebml.Invalid(
+      0UL,
+      "path terminal does not match element name \{name}",
+    )
   }
-  let parent = if global is Some(_) { global_parent } else { prefixes.get(prefixes.length() - 2) }
-  { key, parent, recursive, global }
+  let parent = if global is Some(_) {
+    global_parent
+  } else {
+    prefixes.get(prefixes.length() - 2)
+  }
+  { key, parent, recursive, global, }
 }
 
 ///|
@@ -189,11 +210,16 @@ fn parse_declaration(
   let kind = read_kind(required(node, "type"))
   let code = xml_id(required(node, "id"))
   let place = placement(required(node, "path"), name)
-  if flag(node, "recursive") != place.recursive && attribute(node, "recursive") is Some(_) {
+  if flag(node, "recursive") != place.recursive &&
+    attribute(node, "recursive") is Some(_) {
     raise @ebml.Invalid(0UL, "path and recursive flag differ for \{name}")
   }
   if flag(node, "recurring") {
-    report_unsupported(notes, options, "identical recurring semantics require DocType interpretation for \{name}")
+    report_unsupported(
+      notes,
+      options,
+      "identical recurring semantics require DocType interpretation for \{name}",
+    )
   }
   let fallback = match attribute(node, "default") {
     None => None
@@ -218,13 +244,13 @@ fn parse_declaration(
     until: optional_int(node, "maxver").map(value => value.reinterpret_as_uint()),
     default_payload: fallback,
   }
-  { rule, place, constraint: { length: size, value }, enumeration: [] }
+  { rule, place, constraint: { length: size, value, }, enumeration: [], }
 }
 
 ///|
 fn compile(
   doc_type : String,
-  version : Int,
+  version : Int32,
   entries : Array[Decl],
 ) -> @ebml.Profile raise @ebml.EbmlError {
   let paths : Map[String, Bytes] = Map([])
@@ -248,9 +274,9 @@ fn compile(
       None => None
     }
     if item.place.global is Some((min_depth, max_depth)) {
-      globals.push({ rule: item.rule, anchor: parent, min_depth, max_depth })
+      globals.push({ rule: item.rule, anchor: parent, min_depth, max_depth, })
     } else {
-      rules.push({ ..item.rule, parent })
+      rules.push({ ..item.rule, parent, })
     }
     let constraint = if item.enumeration.is_empty() {
       item.constraint
@@ -263,7 +289,8 @@ fn compile(
             Some(check) => check(value)
             None => true
           }
-          allowed && item.enumeration.any(candidate => equal_scalar(candidate, value))
+          allowed &&
+          item.enumeration.any(candidate => equal_scalar(candidate, value))
         }),
       }
     }
@@ -271,8 +298,10 @@ fn compile(
       constraints.push((item.rule.id, constraint))
     }
   }
-  let schema = @ebml.Schema::with_globals(rules, globals).with_constraints(constraints)
-  { doc_type, read_version: version.to_uint64(), schema }
+  let schema = @ebml.Schema::with_globals(rules, globals).with_constraints(
+    constraints,
+  )
+  { doc_type, read_version: version.to_uint64(), schema, }
 }
 
 ///|
@@ -280,22 +309,31 @@ pub fn import_schema(
   input : String,
   options~ : ImportOptions = ImportOptions::default(),
 ) -> Imported raise @ebml.EbmlError {
-  if options.max_chars <= 0 || options.max_rules <= 0 || input.length() > options.max_chars {
+  if options.max_chars <= 0 ||
+    options.max_rules <= 0 ||
+    input.length() > options.max_chars {
     raise @ebml.Limit(0UL, "XML schema exceeds the input budget")
   }
   let reader = @xml.NamespaceReader::from_string(input)
   let entries : Array[Decl] = []
   let notes : Array[String] = []
-  let mut declaration : (String, Int)? = None
+  let mut declaration : (String, Int32)? = None
   let mut depth = 0
   let mut restriction_depth = -1
   while true {
     let event = reader.read_event() catch {
-      _ => raise @ebml.Invalid(0UL, "invalid namespace-aware XML schema near line \{reader.line()}")
+      _ =>
+        raise @ebml.Invalid(
+          0UL,
+          "invalid namespace-aware XML schema near line \{reader.line()}",
+        )
     }
     match event.kind {
       Eof => break
-      DocType(_) => raise @ebml.Unsupported(0UL, "DOCTYPE declarations are outside the EBML schema grammar")
+      DocType(_) =>
+        raise @ebml.Unsupported(
+          0UL, "DOCTYPE declarations are outside the EBML schema grammar",
+        )
       End(_) => {
         depth -= 1
         if depth == restriction_depth {
@@ -304,7 +342,8 @@ pub fn import_schema(
       }
       Start(node) | Empty(node) => {
         if depth == 0 {
-          if declaration is Some(_) || node.name.local_name != "EBMLSchema" ||
+          if declaration is Some(_) ||
+            node.name.local_name != "EBMLSchema" ||
             node.name.namespace_uri != Some("urn:ietf:rfc:8794") {
             raise @ebml.Invalid(0UL, "expected one RFC 8794 EBMLSchema element")
           }
@@ -320,18 +359,27 @@ pub fn import_schema(
               raise @ebml.Limit(0UL, "too many schema declarations")
             }
             entries.push(parse_declaration(node, notes, options))
-          } else if depth == 2 && node.name.local_name == "restriction" && event.kind is Start(_) {
+          } else if depth == 2 &&
+            node.name.local_name == "restriction" &&
+            event.kind is Start(_) {
             restriction_depth = depth
-          } else if depth == 3 && restriction_depth == 2 && node.name.local_name == "enum" {
+          } else if depth == 3 &&
+            restriction_depth == 2 &&
+            node.name.local_name == "enum" {
             let decl = entries.last().unwrap()
             let encoded = default_bytes(decl.rule.kind, required(node, "value"))
             let value = @ebml.decode_payload(decl.rule.kind, encoded)
             if decl.enumeration.any(previous => equal_scalar(previous, value)) {
-              raise @ebml.Invalid(0UL, "duplicate enumeration value for \{decl.rule.name}")
+              raise @ebml.Invalid(
+                0UL,
+                "duplicate enumeration value for \{decl.rule.name}",
+              )
             }
             decl.enumeration.push(value)
           } else if depth == 2 && node.name.local_name == "implementation_note" {
-            report_unsupported(notes, options, "implementation note needs DocType-aware validation")
+            report_unsupported(
+              notes, options, "implementation note needs DocType-aware validation",
+            )
           }
         }
         if event.kind is Start(_) {
@@ -347,5 +395,5 @@ pub fn import_schema(
   guard declaration is Some((doc_type, version)) && depth == 0 else {
     raise @ebml.Invalid(0UL, "missing or incomplete EBMLSchema")
   }
-  { profile: compile(doc_type, version, entries), notes }
+  { profile: compile(doc_type, version, entries), notes, }
 }
