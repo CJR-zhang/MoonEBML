@@ -105,7 +105,7 @@ fn PrepareState::prepare(
     raise Limit(0UL, "element write depth exceeded")
   }
   self.spend()
-  let (_, id_end) = decode_id(input.id)
+  let (_, id_end) = decode_id(input.id, max_width=input.id.length())
   guard id_end == input.id.length() else {
     raise Invalid(0UL, "element ID has trailing octets")
   }

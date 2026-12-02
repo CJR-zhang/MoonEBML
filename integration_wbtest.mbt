@@ -1,0 +1,160 @@
+///|
+fn lab_profile() -> Profile raise EbmlError {
+  let root = id(0x1e8ac421U)
+  let series = id(0x81U)
+  let name = id(0x82U)
+  let value = id(0x83U)
+  let tail = id(0x84U)
+  {
+    doc_type: "observation",
+    read_version: 2UL,
+    schema: Schema::new([
+      { ..Rule::new(root, "Observation", None, Master), unknown_size: true },
+      {
+        ..Rule::new(series, "Series", Some(root), Master),
+        unknown_size: true,
+        max_occurs: None,
+      },
+      { ..Rule::new(name, "Name", Some(series), Utf8), min_occurs: 1 },
+      { ..Rule::new(value, "Value", Some(series), Signed), max_occurs: None },
+      Rule::new(tail, "Tail", Some(root), Binary),
+    ]),
+  }
+}
+
+///|
+fn lab_file(
+  checksum~ : Bool = false,
+  unknown~ : Bool = true,
+) -> Bytes raise EbmlError {
+  let profile = lab_profile()
+  let draft = { ..DocumentDraft::new(profile.doc_type), checksum }
+  encode_document(draft, profile, [
+    ElementDraft::master(profile.schema.root().id, [
+      ElementDraft::master(id(0x81U), [
+        ElementDraft::leaf(id(0x82U), b"temp"),
+        ElementDraft::leaf(void_id, Bytes::make(32, b'\x00')),
+        ElementDraft::leaf(id(0x83U), b"\xff\xef"),
+      ], unknown_size=unknown, checksum~),
+      ElementDraft::master(id(0x81U), [
+        ElementDraft::leaf(id(0x82U), b"voltage"),
+        ElementDraft::leaf(id(0x83U), b"\x19"),
+      ], unknown_size=unknown),
+      ElementDraft::leaf(id(0x84U), b"footer"),
+    ], unknown_size=unknown, checksum~),
+  ])
+}
+
+///|
+test "adjacent unknown masters close only at matching schema boundaries" {
+  let profile = lab_profile()
+  let data = lab_file()
+  let index = Index::build(Source::from_bytes(data), [profile])
+  let root = profile.schema.root().id
+  let series = index.find_path(0, [root, id(0x81U)][:])
+  let names = index.find_path(0, [root, id(0x81U), id(0x82U)][:])
+  @debug.assert_eq(series.length(), 2)
+  @debug.assert_eq(index.read_value(names[0]) is Utf8Value("temp"), true)
+  @debug.assert_eq(index.read_value(names[1]) is Utf8Value("voltage"), true)
+  let first = index.require(series[0])
+  @debug.assert_eq(first.end, index.require(series[1]).element.offset)
+  @debug.assert_eq(index.ancestors(names[0]), [0, series[0]])
+  @debug.assert_eq(index.at_offset(0, first.end), Some(series[1]))
+}
+
+///|
+test "CRC including nested children detects external byte corruption" {
+  let profile = lab_profile()
+  let bytes = lab_file(checksum=true)
+  let index = Index::build(Source::from_bytes(bytes), [profile])
+  @debug.assert_eq(index.verify().checked_checksums, 3)
+  let corrupted = Bytes::makei(bytes.length(), i => if i == bytes.length() - 1 {
+    b'Z'
+  } else { bytes[i] })
+  let modified = Index::build(Source::from_bytes(corrupted), [profile])
+  let failure : Result[VerifyReport, EbmlError] = try Ok(modified.verify()) catch {
+    error => Err(error)
+  }
+  @debug.assert_eq(failure is Err(Invalid(_, "CRC-32 mismatch")), true)
+}
+
+///|
+test "Void edit changes a leaf but preserves later sibling offsets and file size" {
+  let profile = lab_profile()
+  let initial = lab_file()
+  let bytes = FixedArray::makei(initial.length(), i => initial[i])
+  let source = Source::new(initial.length().to_uint64(), (at, n) => {
+    Bytes::makei(n, i => bytes[at.to_int() + i])
+  })
+  let index = Index::build(source, [profile])
+  let path = [profile.schema.root().id, id(0x81U)]
+  let before = index.find_path(0, path[:])
+  let name = index.children(before[0])[0]
+  let plan = index.plan_edit(name, b"ambient-temperature")
+  plan.apply(source, (at, data) => {
+    for i = 0; i < data.length(); i = i + 1 {
+      bytes[at.to_int() + i] = data[i]
+    }
+  })
+  let refreshed = Index::build(source, [profile])
+  let after = refreshed.find_path(0, path[:])
+  @debug.assert_eq(index.require(before[1]).element.offset, refreshed.require(after[1]).element.offset)
+  @debug.assert_eq(refreshed.read_value(refreshed.children(after[0])[0]) is Utf8Value("ambient-temperature"), true)
+  let stale : Result[Unit, EbmlError] = try Ok(plan.verify_before(source)) catch {
+    error => Err(error)
+  }
+  @debug.assert_eq(stale is Err(Invalid(_, _)), true)
+}
+
+///|
+test "scanner reads only framing from a logical input over four GiB" {
+  let profile = lab_profile()
+  let draft = DocumentDraft::new(profile.doc_type)
+  let envelope = encode_element(draft.envelope())
+  let root = profile.schema.root().id
+  let blob_len = 5UL * 1024UL * 1024UL * 1024UL
+  let size = encode_size(Known(blob_len))
+  let prefix = envelope + root + encode_size(Unknown, width=8) + id(0x84U) + size
+  let boundary = prefix.length().to_uint64()
+  let total = boundary + blob_len
+  let mut bytes_read = 0
+  let source = Source::new(total, (at, count) => {
+    if at + count.to_uint64() > boundary {
+      raise Invalid(at, "unexpected payload read")
+    }
+    bytes_read += count
+    prefix[at.to_int():at.to_int() + count].to_owned()
+  })
+  let index = Index::build(source, [profile])
+  let matches = index.find_path(0, [root, id(0x84U)][:])
+  @debug.assert_eq(index.require(matches[0]).end, total)
+  @debug.assert_eq(index.at_offset(0, total - 1UL), Some(matches[0]))
+  @debug.assert_eq(bytes_read < 200, true)
+}
+
+///|
+test "concatenated streams work with distinct envelope width settings" {
+  let profile = lab_profile()
+  let a = lab_file()
+  let b = lab_file(unknown=false)
+  let index = Index::build(Source::from_bytes(a + b), [profile])
+  @debug.assert_eq(index.document_count(), 2)
+  @debug.assert_eq(index.document(0).unwrap().end, a.length().to_uint64())
+  @debug.assert_eq(index.document(1).unwrap().header.element.offset, a.length().to_uint64())
+}
+
+///|
+test "reader rejects child overrun and terminal cursor repeats original failure" {
+  let profile = lab_profile()
+  let envelope = encode_element(DocumentDraft::new(profile.doc_type).envelope())
+  let body = profile.schema.root().id + b"\x82\x84\x85"
+  let walker = Walker::new(Source::from_bytes(envelope + body), [profile])
+  ignore(walker.next())
+  ignore(walker.next())
+  for _ in 0..<2 {
+    let result : Result[ScanEvent?, EbmlError] = try Ok(walker.next()) catch {
+      error => Err(error)
+    }
+    @debug.assert_eq(result is Err(Invalid(_, "element extends beyond its parent")), true)
+  }
+}

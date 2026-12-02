@@ -1,5 +1,5 @@
 ///|
-pub suberror EbmlError {
+pub(all) suberror EbmlError {
   Invalid(UInt64, String)
   Truncated(UInt64, Int)
   Limit(UInt64, String)
