@@ -191,3 +191,53 @@ test "CRC-aware edit rewrites inner then outer checksums and preserves end offse
   let new_name = updated.find_path(0, [root, id(0x81U), id(0x82U)][:])[0]
   @debug.assert_eq(updated.read_value(new_name) is Utf8Value("new label in a checked container"), true)
 }
+///|
+test "range plan validates multi-GiB virtual output without materializing payload" {
+  let profile = lab_profile()
+  let root = profile.schema.root().id
+  let n = 6UL * 1024UL * 1024UL * 1024UL
+  let mut reads = 0
+  let payload = Source::new(n, (at, count) => {
+    reads += count
+    Bytes::makei(count, i => ((at + i.to_uint64()) & 0xffUL).to_byte())
+  })
+  let plan = plan_document(DocumentDraft::new(profile.doc_type), profile, [
+    StreamDraft::master(root, [StreamDraft::range(id(0x84U), payload, 0UL, n)]),
+  ])
+  @debug.assert_eq(reads, 0)
+  @debug.assert_eq(plan.view().read_exact(plan.length() - 3UL, 3), b"\xfd\xfe\xff")
+  @debug.assert_eq(reads, 3)
+  let scanned = Index::build(plan.view(), [profile])
+  let leaf = scanned.find_path(0, [root, id(0x84U)][:])[0]
+  @debug.assert_eq(scanned.require(leaf).end, plan.length())
+}
+
+///|
+test "streaming writer uses bounded monotonic emissions and matches memory output" {
+  let profile = lab_profile()
+  let data = b"long enough to cross multiple chunks"
+  let root = profile.schema.root().id
+  let header = { ..DocumentDraft::new(profile.doc_type), checksum: true }
+  let output = plan_document(header, profile, [
+    StreamDraft::master(root, [
+      StreamDraft::range(id(0x84U), Source::from_bytes(data), 0UL, data.length().to_uint64()),
+    ], checksum=true),
+  ], limits={ ..StreamLimits::default(), block_bytes: 3 })
+  let expected = encode_document(header, profile, [
+    ElementDraft::master(root, [ElementDraft::leaf(id(0x84U), data)], checksum=true),
+  ])
+  let combined = FixedArray::make(output.length().to_int(), b'\x00')
+  let mut next = 0UL
+  output.emit((at, chunk) => {
+    if at != next || chunk.length() > 3 {
+      raise Invalid(at, "nonmonotonic or oversized emission")
+    }
+    for i in 0..<chunk.length() {
+      combined[at.to_int() + i] = chunk[i]
+    }
+    next += chunk.length().to_uint64()
+  })
+  @debug.assert_eq(next, output.length())
+  @debug.assert_eq(Bytes::makei(combined.length(), i => combined[i]), expected)
+  @debug.assert_eq(output.view().read_exact(0UL, expected.length()), expected)
+}
