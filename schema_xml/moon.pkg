@@ -1,0 +1,8 @@
+import {
+  "CJR-zhang/moonebml" @ebml,
+  "Milky2018/xml",
+  "moonbitlang/core/string",
+}
+
+
+import { "moonbitlang/core/debug" } for "wbtest"

@@ -94,6 +94,7 @@ fn Verification::scalar(
   self : Verification,
   entry : Entry,
   rule : Rule,
+  schema : Schema,
 ) -> Unit raise EbmlError {
   let length = entry.end - entry.element.payload_offset
   if length > self.options.max_scalar_bytes.to_uint64() ||
@@ -101,9 +102,10 @@ fn Verification::scalar(
     raise Limit(entry.element.payload_offset, "typed scalar exceeds verification budget")
   }
   let raw = self.source.read_exact(entry.element.payload_offset, length.to_int())
-  validate_payload(rule.kind, rule.effective_payload(raw)) catch {
+  let value = decode_payload(rule.kind, rule.effective_payload(raw)) catch {
     error => raise at_wire_offset(error, entry.element.payload_offset)
   }
+  schema.check_value(rule.id, value, entry.element.payload_offset)
   self.scalar_count += 1
   self.scalar_bytes += length
 }
@@ -140,7 +142,7 @@ pub fn Index::verify(
     }
     if options.check_values && entry.rule is Some(rule) &&
       rule.kind != ElementKind::Master && rule.kind != ElementKind::Binary {
-      checks.scalar(entry, rule)
+      checks.scalar(entry, rule, self.documents[entry.document].schema)
     }
   }
   {

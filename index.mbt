@@ -15,7 +15,8 @@ pub(all) struct Document {
   header : DocumentHeader
   end : UInt64
   roots : Array[Int]
-} derive(Debug)
+  schema : Schema
+}
 
 ///|
 pub struct Index {
@@ -31,6 +32,7 @@ priv struct IndexBuilder {
   children : Array[Array[Int]]
   documents : Array[Document]
   stack : Array[Int]
+  profiles : Map[String, Schema]
   mut header : DocumentHeader?
   mut roots : Array[Int]
 }
@@ -86,7 +88,7 @@ fn IndexBuilder::consume(
       guard self.header is Some(header) && self.stack.is_empty() else {
         raise Invalid(end, "index received an incomplete document")
       }
-      self.documents.push({ header, end, roots: self.roots })
+      self.documents.push({ header, end, roots: self.roots, schema: self.profiles[header.doc_type] })
       self.header = None
     }
   }
@@ -106,6 +108,7 @@ pub fn Index::build(
     children: [],
     documents: [],
     stack: [],
+    profiles: Map(profiles.map(profile => (profile.doc_type, profile.schema))),
     header: None,
     roots: [],
   }

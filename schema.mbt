@@ -109,6 +109,12 @@ pub fn GlobalRule::at_path(self : GlobalRule, ancestors : Array[Bytes]) -> Bool 
 }
 
 ///|
+pub(all) struct Constraint {
+  length : ((UInt64) -> Bool)?
+  value : ((PayloadValue) -> Bool)?
+}
+
+///|
 pub struct Schema {
   root : Rule
   by_id : Map[Bytes, Rule]
@@ -116,6 +122,7 @@ pub struct Schema {
   rule_list : Array[Rule]
   globals : Map[Bytes, GlobalRule]
   global_list : Array[GlobalRule]
+  constraints : Map[Bytes, Constraint]
 }
 
 ///|
@@ -280,6 +287,7 @@ pub fn Schema::with_globals(rules : Array[Rule], globals : Array[GlobalRule]) ->
     rule_list: rules.copy(),
     globals: global_index,
     global_list: globals.copy(),
+    constraints: Map([]),
   }
 }
 
@@ -331,4 +339,60 @@ pub fn Schema::children(self : Schema, parent : Bytes?) -> Array[Rule] {
     out.push({ ..rule, min_occurs: 0 })
   }
   out
+}
+///|
+pub fn Schema::with_constraints(
+  self : Schema,
+  definitions : Array[(Bytes, Constraint)],
+) -> Schema raise EbmlError {
+  let constraints = self.constraints.copy()
+  for (code, constraint) in definitions {
+    let rule = match self.lookup(code) {
+      Some(rule) => rule
+      None => match self.global_declaration(code) {
+        Some(global) => global.rule
+        None => raise Invalid(0UL, "constraint for an undeclared element")
+      }
+    }
+    if constraints.contains(code) {
+      raise Invalid(0UL, "duplicate constraint for {rule.name}")
+    }
+    if constraint.value is Some(predicate) {
+      match rule.kind {
+        Unsigned | Signed | Floating | Date => ()
+        _ => raise Invalid(0UL, "value predicates require a numeric element")
+      }
+      if rule.default_payload is Some(data) && !predicate(decode_payload(rule.kind, data)) {
+        raise Invalid(0UL, "default does not satisfy value constraints for {rule.name}")
+      }
+    }
+    constraints[code] = constraint
+  }
+  { ..self, constraints }
+}
+
+///|
+fn Schema::check_length(
+  self : Schema,
+  code : Bytes,
+  length : UInt64,
+  offset : UInt64,
+) -> Unit raise EbmlError {
+  if self.constraints.get(code) is Some(constraint) &&
+    constraint.length is Some(predicate) && !predicate(length) {
+    raise Invalid(offset, "element does not satisfy its schema length constraint")
+  }
+}
+
+///|
+fn Schema::check_value(
+  self : Schema,
+  code : Bytes,
+  value : PayloadValue,
+  offset : UInt64,
+) -> Unit raise EbmlError {
+  if self.constraints.get(code) is Some(constraint) &&
+    constraint.value is Some(predicate) && !predicate(value) {
+    raise Invalid(offset, "element does not satisfy its schema value constraint")
+  }
 }

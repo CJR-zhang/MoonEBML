@@ -6,3 +6,7 @@ license = "Apache-2.0"
 readme = "README.md"
 keywords = [ "ebml", "wasm", "binary", "validation" ]
 warnings = "-implicit_impl_as_method"
+
+import {
+  "Milky2018/xml@0.6.1",
+}

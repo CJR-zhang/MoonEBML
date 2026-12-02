@@ -131,6 +131,9 @@ fn Walker::close_frame(
   guard self.stack.last() is Some(frame) else {
     raise Invalid(self.cursor, "no master to close")
   }
+  document.profile.schema.check_length(
+    frame.element.id, self.cursor - frame.element.payload_offset, frame.element.offset,
+  )
   if self.options.check_occurrences {
     let rules = document.profile.schema.children(Some(frame.element.id))
     rules.append(document.profile.schema.global_children(self.ancestors()))
@@ -345,6 +348,7 @@ fn Walker::advance(self : Walker) -> ScanEvent? raise EbmlError {
     return Some(Open(element, rule))
   }
   self.cursor = known_end(element)
+  schema.check_length(element.id, self.cursor - element.payload_offset, element.offset)
   Some(Leaf(element, rule))
 }
 

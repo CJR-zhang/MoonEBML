@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "CJR-zhang/moonebml/schema_xml"
+
+import {
+  "CJR-zhang/moonebml",
+}
+
+// Values
+pub fn import_schema(String, options? : ImportOptions) -> Imported raise @moonebml.EbmlError
+
+// Errors
+
+// Types and methods
+pub(all) struct ImportOptions {
+  max_chars : Int32
+  max_rules : Int32
+  allow_partial : Bool
+}
+pub fn ImportOptions::default() -> Self
+
+pub(all) struct Imported {
+  profile : @moonebml.Profile
+  notes : Array[String]
+}
+
+// Type aliases
+
+// Traits
