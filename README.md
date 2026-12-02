@@ -7,6 +7,7 @@
 ## 运行示例
 
 ```powershell
+moon update
 moon check --target all --deny-warn
 moon test --target wasm --deny-warn
 moon run examples/observations --target wasm --deny-warn
