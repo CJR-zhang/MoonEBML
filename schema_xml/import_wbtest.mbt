@@ -45,3 +45,30 @@ test "XML declaration errors are distinguishable from supporting a partial schem
   let partial = import_schema(extra, options={ ..ImportOptions::default(), allow_partial: true })
   @debug.assert_eq(partial.notes.is_empty(), false)
 }
+///|
+test "enumerations narrow declared values and calendar defaults map to epoch" {
+  let text = example_schema.replace_all(
+    old="range=\"1-9\" length=\"1\" minOccurs=\"1\" maxOccurs=\"1\"/>",
+    new="range=\"1-9\" length=\"1\" minOccurs=\"1\" maxOccurs=\"1\"><restriction><enum value=\"8\"/></restriction></element>",
+  ).replace_all(
+    old="</EBMLSchema>",
+    new="<element name=\"Recorded\" id=\"0x85\" path=\"\\Record\\Recorded\" type=\"date\" minOccurs=\"1\" default=\"2001-01-01T08:00:00.000000001+08:00\"/></EBMLSchema>",
+  )
+  let profile = import_schema(text).profile
+  let code = profile.schema.root().id
+  let valid = @ebml.ElementDraft::master(code, [
+    @ebml.ElementDraft::leaf(@ebml.id(0x82U), b"\x08"),
+  ])
+  let header = @ebml.DocumentDraft::new("lab")
+  let data = @ebml.encode_document(header, profile, [valid])
+  let index = @ebml.Index::build(@ebml.Source::from_bytes(data), [profile])
+  let recorded = profile.schema.lookup(@ebml.id(0x85U)).unwrap()
+  @debug.assert_eq(index.read_child(0, recorded) is Some(@ebml.DateValue(1L)), true)
+  let outside = @ebml.ElementDraft::master(code, [
+    @ebml.ElementDraft::leaf(@ebml.id(0x82U), b"\x07"),
+  ])
+  let failure : Result[Bytes, @ebml.EbmlError] = try Ok(@ebml.encode_document(header, profile, [outside])) catch {
+    error => Err(error)
+  }
+  @debug.assert_eq(failure is Err(@ebml.Invalid(_, _)), true)
+}

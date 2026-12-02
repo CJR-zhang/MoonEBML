@@ -140,9 +140,11 @@ pub fn Index::verify(
     if options.check_checksums && entry.checksum is Some(crc) {
       checks.checksum(entry.element, entry.end, crc)
     }
+    let schema = self.documents[entry.document].schema
     if options.check_values && entry.rule is Some(rule) &&
-      rule.kind != ElementKind::Master && rule.kind != ElementKind::Binary {
-      checks.scalar(entry, rule, self.documents[entry.document].schema)
+      rule.kind != ElementKind::Master &&
+      (rule.kind != ElementKind::Binary || schema.has_value_constraint(rule.id)) {
+      checks.scalar(entry, rule, schema)
     }
   }
   {

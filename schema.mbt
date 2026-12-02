@@ -358,9 +358,8 @@ pub fn Schema::with_constraints(
       raise Invalid(0UL, "duplicate constraint for {rule.name}")
     }
     if constraint.value is Some(predicate) {
-      match rule.kind {
-        Unsigned | Signed | Floating | Date => ()
-        _ => raise Invalid(0UL, "value predicates require a numeric element")
+      if rule.kind == Master {
+        raise Invalid(0UL, "master elements cannot have scalar predicates")
       }
       if rule.default_payload is Some(data) && !predicate(decode_payload(rule.kind, data)) {
         raise Invalid(0UL, "default does not satisfy value constraints for {rule.name}")
@@ -395,4 +394,9 @@ fn Schema::check_value(
     constraint.value is Some(predicate) && !predicate(value) {
     raise Invalid(offset, "element does not satisfy its schema value constraint")
   }
+}
+
+///|
+fn Schema::has_value_constraint(self : Schema, code : Bytes) -> Bool {
+  self.constraints.get(code) is Some(constraint) && constraint.value is Some(_)
 }

@@ -36,7 +36,7 @@ fn Index::plan_region(
   }
   let schema = self.documents[target.document].schema
   schema.check_length(rule.id, replacement.length().to_uint64(), target.element.offset)
-  if rule.kind != ElementKind::Binary {
+  if rule.kind != ElementKind::Binary || schema.has_value_constraint(rule.id) {
     let value = decode_payload(rule.kind, rule.effective_payload(replacement)) catch {
       error => raise at_wire_offset(error, target.element.payload_offset)
     }

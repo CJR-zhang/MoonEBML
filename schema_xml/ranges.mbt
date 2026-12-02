@@ -25,6 +25,7 @@ fn pieces(text : String) -> Array[Condition] raise @ebml.EbmlError {
   if safe.has_prefix(">") { return [Lower(safe[1:].to_owned(), false)] }
   if safe.has_prefix("<") { return [Upper(safe[1:].to_owned(), false)] }
   if safe.has_prefix("not") { return [Equal(safe[3:].to_owned(), false)] }
+  if safe.length() > 10 && (safe[10] == 'T' || safe[10] == 't') { return [Equal(safe, true)] }
   for i in 1..<safe.length() {
     if safe[i] == '-' && safe[i - 1] != 'p' && safe[i - 1] != 'P' &&
       safe[i - 1] != 'e' && safe[i - 1] != 'E' {
@@ -117,7 +118,7 @@ fn float_atom(text : String) -> Double raise @ebml.EbmlError {
     } else {
       for _ in 0..<exponent { value *= 2.0 }
     }
-    return if negative { 0.0 - value } else { value }
+    return if negative { -value } else { value }
   }
   @string.parse_double(text[:]) catch {
     _ => raise @ebml.Invalid(0UL, "invalid floating schema value \{text}")
@@ -139,7 +140,11 @@ fn numeric_predicate(kind : @ebml.ElementKind, expr : String) -> ((@ebml.Payload
       let check = make_predicate(expr, float_atom)
       value => value is @ebml.FloatValue(number) && !number.is_nan() && check(number)
     }
-    _ => raise @ebml.Unsupported(0UL, "numeric range requires unsigned, signed, or float payload")
+    Date => {
+      let check = make_predicate(expr, date_atom)
+      value => value is @ebml.DateValue(number) && check(number)
+    }
+    _ => raise @ebml.Unsupported(0UL, "numeric range requires a numeric payload")
   }
 }
 
@@ -152,6 +157,7 @@ fn default_bytes(kind : @ebml.ElementKind, text : String) -> Bytes raise @ebml.E
     Ascii => @ebml.encode_ascii(text)
     Utf8 => @ebml.encode_utf8(text)
     Binary => xml_id(text)
+    Date => @ebml.encode_date(date_atom(text))
     _ => raise @ebml.Unsupported(0UL, "this kind cannot use a lexical default")
   }
 }

@@ -241,3 +241,35 @@ test "streaming writer uses bounded monotonic emissions and matches memory outpu
   @debug.assert_eq(Bytes::makei(combined.length(), i => combined[i]), expected)
   @debug.assert_eq(output.view().read_exact(0UL, expected.length()), expected)
 }
+///|
+test "every proper prefix of a finite document fails without panic" {
+  let profile = lab_profile()
+  let data = lab_file(unknown=false)
+  for cutoff in 0..<data.length() {
+    let partial = Source::from_bytes(data[:cutoff].to_owned())
+    let outcome : Result[Index, EbmlError] = try Ok(Index::build(partial, [profile])) catch {
+      error => Err(error)
+    }
+    @debug.assert_eq(outcome is Err(_), true)
+  }
+}
+
+///|
+test "limits reject excessive element count, depth, and checksum work" {
+  let profile = lab_profile()
+  let source = Source::from_bytes(lab_file(checksum=true))
+  let low_count = { ..ScanOptions::default(), max_elements: 2 }
+  let shallow = { ..ScanOptions::default(), max_depth: 1 }
+  for scan in [low_count, shallow] {
+    let outcome : Result[Index, EbmlError] = try Ok(Index::build(source, [profile], options=scan)) catch {
+      error => Err(error)
+    }
+    @debug.assert_eq(outcome is Err(Limit(_, _)), true)
+  }
+  let index = Index::build(source, [profile])
+  let low_crc = { ..VerifyOptions::default(), max_checksum_bytes: 1UL }
+  let outcome : Result[VerifyReport, EbmlError] = try Ok(index.verify(options=low_crc)) catch {
+    error => Err(error)
+  }
+  @debug.assert_eq(outcome is Err(Limit(_, _)), true)
+}

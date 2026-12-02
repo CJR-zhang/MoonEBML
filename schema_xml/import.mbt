@@ -29,6 +29,7 @@ priv struct Decl {
   rule : @ebml.Rule
   place : Place
   constraint : @ebml.Constraint
+  enumeration : Array[@ebml.PayloadValue]
 }
 
 ///|
@@ -196,14 +197,7 @@ fn parse_declaration(
   }
   let fallback = match attribute(node, "default") {
     None => None
-    Some(text) => {
-      if kind == @ebml.ElementKind::Date {
-        report_unsupported(notes, options, "calendar lexical defaults are pending for \{name}")
-        None
-      } else {
-        Some(default_bytes(kind, text))
-      }
-    }
+    Some(text) => Some(default_bytes(kind, text))
   }
   let size = match attribute(node, "length") {
     None => None
@@ -211,13 +205,7 @@ fn parse_declaration(
   }
   let value = match attribute(node, "range") {
     None => None
-    Some(text) =>
-      if kind == @ebml.ElementKind::Date {
-        report_unsupported(notes, options, "calendar lexical ranges are pending for \{name}")
-        None
-      } else {
-        Some(numeric_predicate(kind, text))
-      }
+    Some(text) => Some(numeric_predicate(kind, text))
   }
   let fixed = @ebml.Rule::new(code, name, None, kind)
   let rule = {
@@ -230,7 +218,7 @@ fn parse_declaration(
     until: optional_int(node, "maxver").map(value => value.reinterpret_as_uint()),
     default_payload: fallback,
   }
-  { rule, place, constraint: { length: size, value } }
+  { rule, place, constraint: { length: size, value }, enumeration: [] }
 }
 
 ///|
@@ -264,8 +252,23 @@ fn compile(
     } else {
       rules.push({ ..item.rule, parent })
     }
-    if item.constraint.length is Some(_) || item.constraint.value is Some(_) {
-      constraints.push((item.rule.id, item.constraint))
+    let constraint = if item.enumeration.is_empty() {
+      item.constraint
+    } else {
+      let base = item.constraint.value
+      {
+        ..item.constraint,
+        value: Some(value => {
+          let allowed = match base {
+            Some(check) => check(value)
+            None => true
+          }
+          allowed && item.enumeration.any(candidate => equal_scalar(candidate, value))
+        }),
+      }
+    }
+    if constraint.length is Some(_) || constraint.value is Some(_) {
+      constraints.push((item.rule.id, constraint))
     }
   }
   let schema = @ebml.Schema::with_globals(rules, globals).with_constraints(constraints)
@@ -285,6 +288,7 @@ pub fn import_schema(
   let notes : Array[String] = []
   let mut declaration : (String, Int)? = None
   let mut depth = 0
+  let mut restriction_depth = -1
   while true {
     let event = reader.read_event() catch {
       _ => raise @ebml.Invalid(0UL, "invalid namespace-aware XML schema near line \{reader.line()}")
@@ -292,7 +296,12 @@ pub fn import_schema(
     match event.kind {
       Eof => break
       DocType(_) => raise @ebml.Unsupported(0UL, "DOCTYPE declarations are outside the EBML schema grammar")
-      End(_) => depth -= 1
+      End(_) => {
+        depth -= 1
+        if depth == restriction_depth {
+          restriction_depth = -1
+        }
+      }
       Start(node) | Empty(node) => {
         if depth == 0 {
           if declaration is Some(_) || node.name.local_name != "EBMLSchema" ||
@@ -311,9 +320,18 @@ pub fn import_schema(
               raise @ebml.Limit(0UL, "too many schema declarations")
             }
             entries.push(parse_declaration(node, notes, options))
-          } else if depth == 2 &&
-            (node.name.local_name == "restriction" || node.name.local_name == "implementation_note") {
-            report_unsupported(notes, options, "additional XML rule \{node.name.local_name} needs DocType-aware validation")
+          } else if depth == 2 && node.name.local_name == "restriction" && event.kind is Start(_) {
+            restriction_depth = depth
+          } else if depth == 3 && restriction_depth == 2 && node.name.local_name == "enum" {
+            let decl = entries.last().unwrap()
+            let encoded = default_bytes(decl.rule.kind, required(node, "value"))
+            let value = @ebml.decode_payload(decl.rule.kind, encoded)
+            if decl.enumeration.any(previous => equal_scalar(previous, value)) {
+              raise @ebml.Invalid(0UL, "duplicate enumeration value for \{decl.rule.name}")
+            }
+            decl.enumeration.push(value)
+          } else if depth == 2 && node.name.local_name == "implementation_note" {
+            report_unsupported(notes, options, "implementation note needs DocType-aware validation")
           }
         }
         if event.kind is Start(_) {
