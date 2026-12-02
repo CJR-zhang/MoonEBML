@@ -99,17 +99,24 @@ fn rename_title(host : FileHost, length : String, title : String) -> String rais
   if index.document_count() != 1 || names.length() != 1 {
     raise @ebml.Invalid(0UL, "a single-document input with exactly one Title is required")
   }
-  let plan = index.plan_edit(names[0], @ebml.encode_utf8(title))
-  plan.apply(source, (at, bytes) => range_write(host, at.to_string(), bytes))
+  let plan = index.plan_checked_edit(names[0], @ebml.encode_utf8(title))
+  let ranges = plan.writes()
+  let edited = ranges[0]
+  plan.apply(source, writes => {
+    for span in writes {
+      range_write(host, span.offset.to_string(), span.replacement)
+    }
+  })
   let updated = @ebml.Index::build(source, profiles)
   let revised = updated.find_path(0, path[:])
   guard revised.length() == 1 && updated.read_value(revised[0]) is @ebml.Utf8Value(actual) && actual == title else {
-    raise @ebml.Invalid(plan.offset(), "updated document did not decode to the requested title")
+    raise @ebml.Invalid(edited.offset, "updated document did not decode to the requested title")
   }
   let result : Json = {
-    "offset": plan.offset().to_string(),
-    "end": plan.end_offset().to_string(),
+    "offset": edited.offset.to_string(),
+    "end": (edited.offset + edited.replacement.length().to_uint64()).to_string(),
     "title": title,
+    "updatedChecksums": ranges.length() - 1,
   }
   result.stringify()
 }

@@ -158,3 +158,36 @@ test "reader rejects child overrun and terminal cursor repeats original failure"
     @debug.assert_eq(result is Err(Invalid(_, "element extends beyond its parent")), true)
   }
 }
+///|
+test "CRC-aware edit rewrites inner then outer checksums and preserves end offsets" {
+  let profile = lab_profile()
+  let initial = lab_file(checksum=true)
+  let bytes = FixedArray::makei(initial.length(), i => initial[i])
+  let source = Source::new(initial.length().to_uint64(), (at, n) => {
+    Bytes::makei(n, i => bytes[at.to_int() + i])
+  })
+  let index = Index::build(source, [profile])
+  let root = profile.schema.root().id
+  let name = index.find_path(0, [root, id(0x81U), id(0x82U)][:])[0]
+  let tail = index.find_path(0, [root, id(0x84U)][:])[0]
+  let plan = index.plan_checked_edit(name, b"new label in a checked container", block_bytes=3)
+  @debug.assert_eq(plan.writes().length(), 3)
+  let tail_end = index.require(tail).end
+  bytes[tail_end.to_int() - 1] = b'Q'
+  let stale : Result[Unit, EbmlError] = try Ok(plan.verify_before(source)) catch { error => Err(error) }
+  @debug.assert_eq(stale is Err(Invalid(_, "checksum scope changed after edit planning")), true)
+  bytes[tail_end.to_int() - 1] = initial[tail_end.to_int() - 1]
+  plan.apply(source, writes => {
+    for span in writes {
+      for i in 0..<span.replacement.length() {
+        bytes[span.offset.to_int() + i] = span.replacement[i]
+      }
+    }
+  })
+  let updated = Index::build(source, [profile])
+  @debug.assert_eq(updated.verify().checked_checksums, 3)
+  let new_tail = updated.find_path(0, [root, id(0x84U)][:])[0]
+  @debug.assert_eq(updated.require(new_tail).element.offset, index.require(tail).element.offset)
+  let new_name = updated.find_path(0, [root, id(0x81U), id(0x82U)][:])[0]
+  @debug.assert_eq(updated.read_value(new_name) is Utf8Value("new label in a checked container"), true)
+}

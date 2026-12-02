@@ -112,6 +112,7 @@ fn edit_boundary(
   source : Source,
   ancestors : ArrayView[EditScope],
   target : ElementHeader,
+  allow_checksum : Bool,
 ) -> (UInt64, Array[(UInt64, Byte)]) raise EbmlError {
   let mut bound = source.length()
   let mut previous_start : UInt64? = None
@@ -125,7 +126,10 @@ fn edit_boundary(
     // The validated walk is authoritative for CRC presence. Reading the first
     // ordered child again catches changes to the RFC-defined CRC location.
     let first = source.read_exact(ancestor.payload_start, 1)[0]
-    if ancestor.has_crc32 || first == b'\xbf' {
+    if ((first == b'\xbf') != ancestor.has_crc32) {
+      raise Invalid(ancestor.payload_start, "enclosing CRC position differs from index")
+    }
+    if ancestor.has_crc32 && !allow_checksum {
       raise Unsupported(target.offset, "in-place edit would require rewriting an enclosing CRC-32")
     }
     guards.push((ancestor.payload_start, first))
@@ -203,14 +207,15 @@ fn edited_bytes(
 /// siblings needed for the edit. Remaining space becomes valid Void and the
 /// bytes beyond the selected region keep their offsets. Supply all enclosing
 /// Master spans from a validated index and maintain exclusive source access.
-pub fn plan_leaf_edit(
+fn build_leaf_edit(
   source : Source,
   target : ElementHeader,
   kind : ElementKind,
   following_voids : ArrayView[ElementHeader],
   ancestors : ArrayView[EditScope],
   replacement : Bytes,
-  options~ : EditOptions = EditOptions::default(),
+  options : EditOptions,
+  allow_checksum : Bool,
 ) -> EditPlan raise EbmlError {
   guard options.max_region_bytes > 0 && options.max_size_width > 0 &&
     options.max_size_width <= max_vint_width else {
@@ -222,7 +227,7 @@ pub fn plan_leaf_edit(
   validate_payload(kind, replacement) catch {
     error => raise at_wire_offset(error, target.payload_offset)
   }
-  let (bound, guards) = edit_boundary(source, ancestors, target)
+  let (bound, guards) = edit_boundary(source, ancestors, target, allow_checksum)
   let mut end = checked_edit_end(source, target, bound, options.max_size_width)
   let shortest = encode_size(Known(replacement.length().to_uint64())).length()
   guard shortest <= options.max_size_width else {
@@ -263,4 +268,17 @@ pub fn plan_leaf_edit(
     source_length: source.length(),
     guards,
   }
+}
+
+///|
+pub fn plan_leaf_edit(
+  source : Source,
+  target : ElementHeader,
+  kind : ElementKind,
+  following_voids : ArrayView[ElementHeader],
+  ancestors : ArrayView[EditScope],
+  replacement : Bytes,
+  options~ : EditOptions = EditOptions::default(),
+) -> EditPlan raise EbmlError {
+  build_leaf_edit(source, target, kind, following_voids, ancestors, replacement, options, false)
 }

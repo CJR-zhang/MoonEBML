@@ -23,15 +23,24 @@ pub fn Index::visit_payload(
 ///|
 /// Find contiguous direct Void siblings from the verified tree. Accept only
 /// a declared leaf; an opaque element might contain structure unknown to us.
-pub fn Index::plan_edit(
+fn Index::plan_region(
   self : Index,
   index : Int,
   replacement : Bytes,
-  max_region_bytes~ : Int = 16 * 1024 * 1024,
+  max_region_bytes : Int,
+  allow_checksum : Bool,
 ) -> EditPlan raise EbmlError {
   let target = self.require(index)
   guard target.rule is Some(rule) && rule.kind != ElementKind::Master else {
     raise Unsupported(target.element.offset, "a declared leaf is required for editing")
+  }
+  let schema = self.documents[target.document].schema
+  schema.check_length(rule.id, replacement.length().to_uint64(), target.element.offset)
+  if rule.kind != ElementKind::Binary {
+    let value = decode_payload(rule.kind, rule.effective_payload(replacement)) catch {
+      error => raise at_wire_offset(error, target.element.payload_offset)
+    }
+    schema.check_value(rule.id, value, target.element.payload_offset)
   }
   let siblings = match target.parent {
     Some(parent) => self.children[parent]
@@ -69,7 +78,18 @@ pub fn Index::plan_edit(
     max_size_width: self.documents[target.document].header.max_size_width,
     max_region_bytes,
   }
-  plan_leaf_edit(
-    self.source, target.element, rule.kind, following[:], scopes[:], replacement, options~,
+  build_leaf_edit(
+    self.source, target.element, rule.kind, following[:], scopes[:], replacement, options, allow_checksum,
   )
+}
+
+///|
+/// Plan a replacement for a leaf outside CRC-protected ranges.
+pub fn Index::plan_edit(
+  self : Index,
+  index : Int,
+  replacement : Bytes,
+  max_region_bytes~ : Int = 16 * 1024 * 1024,
+) -> EditPlan raise EbmlError {
+  self.plan_region(index, replacement, max_region_bytes, false)
 }
