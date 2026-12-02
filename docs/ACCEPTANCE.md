@@ -33,5 +33,5 @@
 - Wasm、Wasm GC、JS 各通过 24 项测试并实际运行观测示例。Windows 本机无 MSVC C++ 工具链及 SDK，Native 运行测试通过发布后 CI 补证。
 - 以 FFmpeg 和 ffprobe 运行 `node tools/interop.mjs`，覆盖 89 元素的生成 MKV、66 元素的管道 WebM、标题变更、CRC 以及修改区间和媒体流的稳定性。
 - `moon package` 成功创建归档，`python tools/package_smoke.py` 证明解包后可由另一个 Wasm 模块调用核心库和 XML 模式包。
-- 本地使用 `CJR-zhang/moonebml` 命名空间。公开仓库、GitHub 托管 CI 及 Mooncakes 发布仍待发布授权。
+- 项目使用 `CJR-zhang/moonebml` 命名空间。公开仓库 <https://github.com/CJR-zhang/MoonEBML>，CI 运行见 [Actions](https://github.com/CJR-zhang/MoonEBML/actions)。Mooncakes 已完成本地打包与独立消费核验。
 - 规范最终目标与本地实现的差距见[一致性矩阵](CONFORMANCE.md)。

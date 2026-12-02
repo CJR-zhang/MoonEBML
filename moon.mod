@@ -10,6 +10,8 @@ license = "Apache-2.0"
 
 readme = "README.md"
 
+repository = "https://github.com/CJR-zhang/MoonEBML"
+
 keywords = [ "ebml", "wasm", "binary", "validation" ]
 
 warnings = "-implicit_impl_as_method"
