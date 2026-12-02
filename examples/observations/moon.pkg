@@ -1,0 +1,6 @@
+import {
+  "CJR-zhang/moonebml" @ebml,
+  "moonbitlang/core/debug",
+}
+
+pkgtype(kind: "executable")

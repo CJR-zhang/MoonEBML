@@ -112,11 +112,19 @@ fn rename_title(host : FileHost, length : String, title : String) -> String rais
   guard revised.length() == 1 && updated.read_value(revised[0]) is @ebml.Utf8Value(actual) && actual == title else {
     raise @ebml.Invalid(edited.offset, "updated document did not decode to the requested title")
   }
+  let write_descriptions : Array[Json] = ranges.map(span => {
+    let output : Json = {
+      "offset": span.offset.to_string(),
+      "end": (span.offset + span.replacement.length().to_uint64()).to_string(),
+    }
+    output
+  })
   let result : Json = {
     "offset": edited.offset.to_string(),
     "end": (edited.offset + edited.replacement.length().to_uint64()).to_string(),
     "title": title,
     "updatedChecksums": ranges.length() - 1,
+    "writes": write_descriptions,
   }
   result.stringify()
 }
